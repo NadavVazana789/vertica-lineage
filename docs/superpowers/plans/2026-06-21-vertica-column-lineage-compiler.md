@@ -447,7 +447,17 @@ git commit -m "feat: collector for .sql files and DAG inline SQL"
 
 ---
 
-### Task 4: Vertica dialect (`LIMIT … OVER`)
+### Task 4: Vertica dialect (`LIMIT … OVER`) — RESEARCH TASK (most-capable model)
+
+> **This is a research task, not transcription.** Probing proved the naive approach
+> fails: sqlglot 25.24.0 raises `ParseError` on `LIMIT n OVER (...)`, and an override of
+> `Parser._parse_limit` that does `super()._parse_limit(); self._match(TokenType.OVER); self._parse_window(...)`
+> does **not** parse it (the window parse fails after the OVER token). A lossy preprocess
+> (`LIMIT n OVER` → `QUALIFY ROW_NUMBER() OVER`) parses but cannot regenerate `LIMIT n OVER`,
+> which violates requirement #4. The implementer must discover the correct sqlglot
+> parser/generator hooks by iterating against the venv until the **round-trip test in Step 1
+> passes** (parse `LIMIT 1 OVER (PARTITION BY id ORDER BY ts DESC)` and regenerate it
+> verbatim). The test is the contract; the code below is scaffolding, not a known-good answer.
 
 **Files:**
 - Create: `src/vcl/sql/__init__.py`, `src/vcl/sql/dialect.py`, `tests/test_dialect.py`
@@ -487,46 +497,53 @@ Expected: FAIL (`ModuleNotFoundError: vcl.sql.dialect`, then a parse error on `L
 ```
 
 ```python
-# src/vcl/sql/dialect.py
+# src/vcl/sql/__init__.py
+```
+
+```python
+# src/vcl/sql/dialect.py  (SCAFFOLD — make the Step 1 test pass; iterate the parser)
 """A Vertica sqlglot dialect: Postgres base plus the analytic `LIMIT n OVER (...)`.
 
-This file is the corpus-hardening seam — extend the Parser/Generator here as new
-Vertica idioms appear in tests/corpus/. The round-trip tests are the contract.
+Corpus-hardening seam — extend Parser/Generator here as new Vertica idioms appear
+in tests/corpus/. The round-trip tests are the contract.
+
+CONFIRMED by probing (sqlglot 25.24.0):
+  * `class Vertica(Postgres)` auto-registers as dialect "vertica" (metaclass).
+  * A custom node + a `<name>_sql` generator method renders it.
+  * The PARSER is the hard part — `_parse_limit` + `_match(OVER)` + `_parse_window`
+    did NOT work. Investigate: parse the LIMIT count yourself, then if the next token
+    is OVER, consume it and parse the parenthesised window spec (PARTITION BY / ORDER BY)
+    — e.g. via the same primitives `_parse_window`/`_parse_window_spec` use internally,
+    or by parsing the wrapped `(... )` and building a Window. Attach it to AnalyticLimit.
+    Iterate with `python -c` against the venv until Step 1 passes.
 """
 from sqlglot import exp
 from sqlglot.dialects.postgres import Postgres
 
 
 class AnalyticLimit(exp.Expression):
-    # carries the limit count plus a Window expression with partition/order
-    arg_types = {"this": True, "window": True}
+    arg_types = {"this": True, "window": True}  # this = Limit count expr; window = Window
 
 
 class Vertica(Postgres):
     class Parser(Postgres.Parser):
-        def _parse_limit(self, this=None, top=False):
-            limit = super()._parse_limit(this=this, top=top)
-            # detect "LIMIT n OVER (...)" — an OVER right after the LIMIT count
-            if limit is not None and self._match(self.TokenType.OVER):
-                window = self._parse_window(this=None)
-                return AnalyticLimit(this=limit, window=window)
-            return limit
+        # IMPLEMENT: override the appropriate limit/query-modifier hook so that
+        # `LIMIT <n> OVER (PARTITION BY ... ORDER BY ...)` parses to AnalyticLimit.
+        pass
 
     class Generator(Postgres.Generator):
         def analyticlimit_sql(self, expression: AnalyticLimit) -> str:
-            inner = self.sql(expression, "this")          # e.g. "LIMIT 1"
-            window = self.sql(expression, "window")        # e.g. "OVER (PARTITION ...)"
-            return f"{inner} {window}"
+            count = self.sql(expression, "this")       # -> "LIMIT 1" or "1"
+            window = self.sql(expression, "window")    # -> "OVER (PARTITION BY ...)"
+            count = count if count.upper().startswith("LIMIT") else f"LIMIT {count}"
+            return f"{count} {window}"
 
 
-# register under the name "vertica"
-Vertica  # noqa: B018  (importing the class registers it via sqlglot's metaclass)
+Vertica  # noqa: B018  — referenced so the import registers the dialect
 ```
 
-> Note: sqlglot registers dialect subclasses by lowercased class name on import, so
-> `read="vertica"` resolves once this module is imported. If a future sqlglot version
-> changes Parser/Generator hook names, adapt the two methods above — the round-trip
-> test in Step 1 defines the required behavior.
+> The Step 1 round-trip test is the acceptance gate. Do **not** ship the lossy
+> QUALIFY-rewrite; recreate-SQL must regenerate `LIMIT n OVER (...)` verbatim.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -622,9 +639,9 @@ def _classify(e: exp.Expression) -> str:
         return "plumbing"                # bare CREATE TABLE
     if isinstance(e, (exp.Merge, exp.Update)):
         return "data"
-    if isinstance(e, (exp.AlterTable, exp.Drop)):
-        return "plumbing"
-    if isinstance(e, exp.Command):       # TRUNCATE parses as Command
+    # ALTER TABLE a, b RENAME TO b, a is multi-table syntax sqlglot does not model;
+    # it falls back to exp.Command. TRUNCATE parses as exp.TruncateTable.
+    if isinstance(e, (exp.AlterTable, exp.Drop, exp.TruncateTable, exp.Command)):
         return "plumbing"
     return "plumbing"
 
@@ -1005,7 +1022,8 @@ git commit -m "feat: table and column lineage from a data statement"
 **Interfaces:**
 - Consumes: parsed `plumbing` ALTER…RENAME expressions, `StatementLineage` targets.
 - Produces:
-  - `parse_swap(rename_expr: exp.Expression) -> list[tuple[str,str]]` — returns `(from_id, to_id)` pairs for `ALTER TABLE a, b RENAME TO b, a`.
+  - `is_rename_swap(sql: str) -> bool` — true if the raw SQL is an `ALTER TABLE … RENAME TO …`.
+  - `parse_swap(sql: str) -> list[tuple[str,str]]` — parses `(from_id, to_id)` pairs from the **raw SQL text** of `ALTER TABLE a, b RENAME TO b, a`. (sqlglot parses this multi-table form as an opaque `exp.Command`, so the table list is recovered by regex, not the AST. Verified empirically.)
   - `swap_edges(swaps: list[tuple[str,str]]) -> list[TableEdge]` — for each `(stg_id → real_id)` where the source is a staging name, a `TableEdge(transform_kind="swap")`.
   - `validate_swaps(stg_targets: set[str], swap_pairs: list[tuple[str,str]]) -> list[str]` — returns staging target ids that have **no** matching swap (build-report `no_swap`).
 
@@ -1013,12 +1031,14 @@ git commit -m "feat: table and column lineage from a data statement"
 
 ```python
 # tests/test_stg.py
-import sqlglot
-from vcl.stg import parse_swap, swap_edges, validate_swaps
+from vcl.stg import is_rename_swap, parse_swap, swap_edges, validate_swaps
+
+def test_is_rename_swap():
+    assert is_rename_swap("ALTER TABLE dw.a, dw.a_stg RENAME TO dw.a_stg, dw.a") is True
+    assert is_rename_swap("INSERT INTO dw.a SELECT 1") is False
 
 def test_parse_swap_pairs():
-    e = sqlglot.parse_one("ALTER TABLE dw.orders, dw.orders_stg RENAME TO dw.orders_stg, dw.orders", read="vertica")
-    pairs = set(parse_swap(e))
+    pairs = set(parse_swap("ALTER TABLE dw.orders, dw.orders_stg RENAME TO dw.orders_stg, dw.orders"))
     assert ("dw.orders", "dw.orders_stg") in pairs
     assert ("dw.orders_stg", "dw.orders") in pairs
 
@@ -1043,17 +1063,26 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'vcl.stg'`
 ```python
 # src/vcl/stg.py
 from __future__ import annotations
-from sqlglot import exp
-from vcl.model import TableEdge, table_id, is_staging_name
+import re
+from vcl.model import TableEdge, is_staging_name
 
-def parse_swap(rename_expr: exp.Expression) -> list[tuple[str, str]]:
-    tables = [table_id(t.db, t.name) for t in rename_expr.find_all(exp.Table)]
-    n = len(tables)
-    if n % 2 != 0 or n == 0:
+_SWAP_RE = re.compile(r"(?is)^\s*alter\s+table\s+(.+?)\s+rename\s+to\s+(.+?)\s*;?\s*$")
+
+def _norm(tok: str) -> str:
+    return tok.strip().strip('"').lower()
+
+def is_rename_swap(sql: str) -> bool:
+    return _SWAP_RE.match(sql) is not None
+
+def parse_swap(sql: str) -> list[tuple[str, str]]:
+    m = _SWAP_RE.match(sql)
+    if not m:
         return []
-    half = n // 2
-    froms, tos = tables[:half], tables[half:]
-    return list(zip(froms, tos))
+    lhs = [_norm(t) for t in m.group(1).split(",")]
+    rhs = [_norm(t) for t in m.group(2).split(",")]
+    if len(lhs) != len(rhs) or not lhs:
+        return []
+    return list(zip(lhs, rhs))
 
 def swap_edges(swap_pairs: list[tuple[str, str]]) -> list[TableEdge]:
     edges = []
@@ -1327,14 +1356,12 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'vcl.assemble'`
 ```python
 # src/vcl/assemble.py
 from __future__ import annotations
-import sqlglot
-from sqlglot import exp
 from vcl.collector import collect
 from vcl.sql.parse import parse_unit
 from vcl.expand import qualify_expression, StarUnresolved
 from vcl.lineage import build_statement_lineage
 from vcl.recreate import hop_sql, inline_sql, Hop
-from vcl.stg import parse_swap, swap_edges, validate_swaps
+from vcl.stg import is_rename_swap, parse_swap, swap_edges, validate_swaps
 from vcl.schema import SchemaResolver
 from vcl.model import (
     Graph, BuildReport, Table, Column, table_id, column_id,
@@ -1372,8 +1399,8 @@ def assemble(repo_root: str, resolver: SchemaResolver):
             report.unresolved.append({"origin": st.origin.__dict__, "error": st.error, "sql": st.raw_sql})
             continue
         if st.kind == "plumbing":
-            if p.expression.find(exp.AlterTable):
-                swap_pairs.extend(parse_swap(p.expression))
+            if is_rename_swap(st.raw_sql):
+                swap_pairs.extend(parse_swap(st.raw_sql))
             continue
         # data statement
         try:
