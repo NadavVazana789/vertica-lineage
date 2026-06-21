@@ -1,0 +1,25 @@
+# tests/test_parse.py
+from vcl.collector import RawSqlUnit
+from vcl.model import Origin
+from vcl.sql.parse import parse_unit
+
+def _u(sql): return RawSqlUnit(sql=sql, origin=Origin(file="x.sql"), seq=0)
+
+def test_insert_select_is_data():
+    p = parse_unit(_u("INSERT INTO dw.a SELECT * FROM src_s.b"))
+    assert p.statement.kind == "data"
+    assert p.statement.parse_status == "ok"
+    assert p.expression is not None
+
+def test_rename_is_plumbing():
+    p = parse_unit(_u("ALTER TABLE dw.a, dw.a_stg RENAME TO dw.a_stg, dw.a"))
+    assert p.statement.kind == "plumbing"
+
+def test_truncate_is_plumbing():
+    assert parse_unit(_u("TRUNCATE TABLE dw.a_stg")).statement.kind == "plumbing"
+
+def test_unparseable_is_unresolved():
+    p = parse_unit(_u("INSERT INTO dw.a SELECT FROM WHERE GARBAGE ("))
+    assert p.statement.parse_status == "unresolved"
+    assert p.expression is None
+    assert p.statement.error
