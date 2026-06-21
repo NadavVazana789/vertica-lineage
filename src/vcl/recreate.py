@@ -21,7 +21,7 @@ def hop_sql(qualified: exp.Expression, output_column: str) -> str:
     if target is None:
         raise KeyError(f"output column {output_column!r} not in SELECT")
     # Replace the SELECT list with just the target column
-    # GROUP BY/QUALIFY stay intact (no need to add GROUP BY keys to SELECT)
+    # GROUP BY clause is kept intact; its keys are NOT re-added to the SELECT list (that would pollute aggregate projections).
     select.set("expressions", [target])
     return select.sql(dialect="vertica")
 

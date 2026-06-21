@@ -22,7 +22,9 @@ def _ensure_table(graph: Graph, tid: str):
 def _ensure_column(graph: Graph, cid: str):
     if cid in graph.columns:
         return
-    schema, name, col = cid.split(".", 2) if cid.count(".") >= 2 else (cid, "", "")
+    if cid.count(".") < 2:
+        raise ValueError(f"_ensure_column: malformed column id {cid!r}")
+    schema, name, col = cid.split(".", 2)
     tid = f"{schema}.{name}"
     _ensure_table(graph, tid)
     graph.columns[cid] = Column(id=cid, table_id=tid, name=col, ordinal=0)
@@ -56,13 +58,15 @@ def assemble(repo_root: str, resolver: SchemaResolver):
         _ensure_table(graph, tgt_id)
         if is_staging_name(lin.target[1]):
             stg_targets.add(tgt_id)
+        # Pre-compute hop_sql for all output columns to avoid duplicate computation
+        out_hop = {col: hop_sql(qualified, col) for col in lin.output_columns}
         for te in lin.table_edges:
             _ensure_table(graph, te.src_table_id)
             graph.table_edges.append(te)
         for ce in lin.column_edges:
             _ensure_column(graph, ce.src_column_id)
             _ensure_column(graph, ce.dst_column_id)
-            ce.hop_sql = hop_sql(qualified, ce.dst_column_id.rsplit(".", 1)[-1])
+            ce.hop_sql = out_hop[ce.dst_column_id.rsplit(".", 1)[-1]]
             graph.column_edges.append(ce)
         for out_col in lin.output_columns:
             cid = column_id(lin.target[0], lin.target[1], out_col)
@@ -70,7 +74,7 @@ def assemble(repo_root: str, resolver: SchemaResolver):
             parents = [ce.src_column_id for ce in lin.column_edges
                        if ce.dst_column_id == cid]
             hops[cid] = Hop(table_id=tgt_id,
-                            hop_sql=hop_sql(qualified, out_col),
+                            hop_sql=out_hop[out_col],
                             parent_columns=parents)
 
     # swap edges + validation
