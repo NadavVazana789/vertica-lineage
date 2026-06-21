@@ -51,7 +51,8 @@ class VerticaCatalog:
     def __init__(self, connect):
         self._connect = connect  # callable -> DB-API connection
     def _select(self, sql: str, params):
-        assert sql.lstrip().lower().startswith("select"), "VerticaCatalog issues only SELECT"
+        if not sql.lstrip().lower().startswith("select"):
+            raise PermissionError("VerticaCatalog issues only SELECT statements")
         conn = self._connect()
         cur = conn.cursor()
         cur.execute(sql, params)

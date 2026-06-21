@@ -1,4 +1,5 @@
 from __future__ import annotations
+from sqlglot import exp
 from vcl.collector import collect
 from vcl.sql.parse import parse_unit
 from vcl.expand import qualify_expression, StarUnresolved
@@ -58,6 +59,13 @@ def assemble(repo_root: str, resolver: SchemaResolver):
         _ensure_table(graph, tgt_id)
         if is_staging_name(lin.target[1]):
             stg_targets.add(tgt_id)
+        # self_ref: the producing data statement reads from its own target table.
+        select_part = qualified.this if isinstance(qualified, exp.Insert) else qualified
+        if select_part is not None:
+            for src_tbl in select_part.find_all(exp.Table):
+                if table_id(src_tbl.db, src_tbl.name) == tgt_id:
+                    graph.tables[tgt_id].self_ref = True
+                    break
         # Pre-compute hop_sql for all output columns to avoid duplicate computation
         out_hop = {col: hop_sql(qualified, col) for col in lin.output_columns}
         for te in lin.table_edges:
@@ -106,7 +114,9 @@ def assemble(repo_root: str, resolver: SchemaResolver):
     def is_leaf(col):
         tid = col.rsplit(".", 1)[0]
         return tid in graph.tables and graph.tables[tid].is_source
+    cycles_seen: list[str] = []
     for cid, col in graph.columns.items():
         if cid in hops:
-            col.recreate_sql = inline_sql(cid, producer, is_leaf)
+            col.recreate_sql = inline_sql(cid, producer, is_leaf, cycles_out=cycles_seen)
+    report.cycles = sorted(set(cycles_seen))
     return graph, report

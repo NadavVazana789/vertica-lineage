@@ -49,6 +49,24 @@ def test_inline_composes_ctes_to_src_and_preserves_stg_names():
     assert len(aliases) == len(set(aliases)), f"Duplicate CTE aliases: {aliases}"
 
 
+def test_inline_merges_sibling_columns_of_shared_table():
+    hops = {
+        "dw.report.total": Hop("dw.report",
+            "SELECT mid.order_id + mid.amount AS total FROM dw.mid AS mid",
+            ["dw.mid.order_id", "dw.mid.amount"]),
+        "dw.mid.order_id": Hop("dw.mid", "SELECT raw.order_id AS order_id FROM src_s.raw AS raw", ["src_s.raw.order_id"]),
+        "dw.mid.amount":   Hop("dw.mid", "SELECT raw.amount AS amount FROM src_s.raw AS raw", ["src_s.raw.amount"]),
+    }
+    out = inline_sql("dw.report.total", lambda c: hops.get(c), lambda c: c.startswith("src_s."))
+    import sqlglot, vcl.sql.dialect  # noqa: F401
+    tree = sqlglot.parse_one(out, read="vertica")  # valid SQL
+    # the `mid` CTE must project BOTH order_id and amount
+    from sqlglot import exp
+    mid_cte = next(c for c in tree.find(exp.With).expressions if c.alias == "mid")
+    proj_names = {s.alias_or_name for s in mid_cte.this.selects}
+    assert {"order_id", "amount"} <= proj_names
+
+
 def test_inline_cuts_cycle():
     hops = {
         "dw.a.x": Hop("dw.a", "SELECT x FROM dw.a_stg", ["dw.a_stg.x"]),

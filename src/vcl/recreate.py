@@ -56,16 +56,30 @@ def _rewrite_cte_refs(body_sql: str, cte_names: set[str]) -> str:
 
 def inline_sql(column: str,
                producer: Callable[[str], Optional[Hop]],
-               is_leaf: Callable[[str], bool]) -> str:
-    ctes: list[tuple[str, str]] = []
-    emitted: set[str] = set()
+               is_leaf: Callable[[str], bool],
+               cycles_out: Optional[list] = None) -> str:
+    # Per CTE name (one per table): the shared-context "template" hop_sql plus the
+    # ordered list of projection expressions contributed by that table's columns.
+    order: list[str] = []                       # CTE names in dependency order
+    template: dict[str, str] = {}               # name -> a hop_sql to use for FROM/JOIN/WHERE/GROUP BY context
+    projections: dict[str, list[exp.Expression]] = {}  # name -> list of SELECT-list expressions
+    cycle_bodies: dict[str, str] = {}           # name -> sentinel body for cut cycles
+
+    def add_projection(name: str, proj: exp.Expression):
+        rendered = proj.sql(dialect="vertica")
+        existing = projections.setdefault(name, [])
+        if rendered not in {p.sql(dialect="vertica") for p in existing}:
+            existing.append(proj)
 
     def visit(col: str, path: frozenset) -> Optional[str]:
         if col in path:
             name = _cte_name(col.rsplit(".", 1)[0])
-            if name not in emitted:
-                emitted.add(name)
-                ctes.append((name, f"/* cycle: {col} */ SELECT NULL"))
+            if name not in cycle_bodies:
+                cycle_bodies[name] = f"/* cycle: {col} */ SELECT NULL"
+                if name not in order:
+                    order.append(name)
+            if cycles_out is not None:
+                cycles_out.append(col)
             return name
         if is_leaf(col):
             return None
@@ -73,20 +87,38 @@ def inline_sql(column: str,
         if hop is None:
             return None
         name = _cte_name(hop.table_id)
+        # Post-order: recurse into dependencies BEFORE recording this table so that
+        # producers appear before consumers in `order`.
         for parent in hop.parent_columns:
             visit(parent, path | {col})
-        if name not in emitted:
-            emitted.add(name)
-            ctes.append((name, hop.hop_sql))
+        # Record this column's single-column projection under its table's CTE.
+        sel = sqlglot.parse_one(hop.hop_sql, read="vertica").find(exp.Select)
+        if sel is not None and sel.selects:
+            add_projection(name, sel.selects[0])
+        template.setdefault(name, hop.hop_sql)
+        if name not in order:
+            order.append(name)
         return name
 
-    top = visit(column, frozenset())
-    if not ctes:
+    visit(column, frozenset())
+
+    if not order:
         hop = producer(column)
         return hop.hop_sql if hop else f"/* unresolved: {column} */"
-    cte_names = {n.lower() for n, _ in ctes}
+
+    cte_names = {n.lower() for n in order}
+    bodies: list[tuple[str, str]] = []
+    for name in order:
+        if name in cycle_bodies:
+            bodies.append((name, cycle_bodies[name]))
+            continue
+        tree = sqlglot.parse_one(template[name], read="vertica")
+        sel = tree.find(exp.Select)
+        sel.set("expressions", projections[name])
+        bodies.append((name, tree.sql(dialect="vertica")))
+
     with_clause = ",\n".join(
-        f"{n} AS (\n  {_rewrite_cte_refs(sql, cte_names)}\n)" for n, sql in ctes
+        f"{n} AS (\n  {_rewrite_cte_refs(sql, cte_names)}\n)" for n, sql in bodies
     )
     final_table = _cte_name(producer(column).table_id)
     final_col = column.rsplit(".", 1)[-1]

@@ -43,7 +43,7 @@ def main(argv=None) -> int:
     try:
         args = parser.parse_args(argv)
     except SystemExit as e:
-        return e.code if isinstance(e.code, int) else 0
+        return e.code if isinstance(e.code, int) else 1
     if args.command == "build":
         return cmd_build(args)
     parser.print_help()
