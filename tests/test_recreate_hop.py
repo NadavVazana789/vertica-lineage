@@ -16,4 +16,4 @@ def test_projection_pruned_keeps_context_trims_select():
     assert "sum(" in out                       # the target column expression kept
     assert "where" in out and "> 0" in out     # predicate kept (not pruned)
     assert "group by" in out                   # grouping kept
-    assert "customer_id," not in out.split("from")[0]  # other projection trimmed
+    assert "customer_id" not in out.split("from")[0]  # other projection trimmed
