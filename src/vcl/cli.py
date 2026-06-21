@@ -1,14 +1,42 @@
-import argparse
+import argparse, json, sys
+from datetime import datetime, timezone
+from pathlib import Path
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="vcl", description="Vertica column-lineage compiler")
     sub = p.add_subparsers(dest="command")
     b = sub.add_parser("build", help="Build the lineage artifact from a repo")
-    b.add_argument("--repo", required=True, help="Path to the SQL/DAG repo")
-    b.add_argument("--out", required=True, help="Output artifact path (.duckdb)")
-    b.add_argument("--report", help="Output build report path (.json)")
-    b.add_argument("--catalog", help="Catalog config (omit to use repo DDL only)")
+    b.add_argument("--repo", required=True)
+    b.add_argument("--out", required=True)
+    b.add_argument("--report")
+    b.add_argument("--catalog")
     return p
+
+def cmd_build(args) -> int:
+    repo = Path(args.repo)
+    if not repo.is_dir():
+        print(f"error: repo not found: {repo}", file=sys.stderr)
+        return 2
+    from vcl.collector import collect
+    from vcl.schema import DdlCatalog, SchemaResolver
+    from vcl.assemble import assemble
+    from vcl.artifact import write_artifact
+
+    ddl_texts = [u.sql for u in collect(str(repo)) if u.sql.strip().lower().startswith("create table")]
+    ddl_catalog = DdlCatalog.from_sql_texts(ddl_texts)
+    if args.catalog:
+        from vcl.catalog_config import load_vertica_catalog
+        resolver = SchemaResolver(primary=load_vertica_catalog(args.catalog), fallback=ddl_catalog)
+    else:
+        resolver = SchemaResolver(primary=ddl_catalog, fallback=None)
+
+    graph, report = assemble(str(repo), resolver)
+    report.timestamp = datetime.now(timezone.utc).isoformat()
+    write_artifact(graph, report, args.out)
+    if args.report:
+        Path(args.report).write_text(json.dumps(report.__dict__, indent=2), encoding="utf-8")
+    print(f"built {len(graph.tables)} tables, {len(graph.columns)} columns -> {args.out}")
+    return 0
 
 def main(argv=None) -> int:
     parser = build_parser()
@@ -16,7 +44,7 @@ def main(argv=None) -> int:
         args = parser.parse_args(argv)
     except SystemExit as e:
         return e.code if isinstance(e.code, int) else 0
-    if args.command is None:
-        parser.print_help()
-        return 0
+    if args.command == "build":
+        return cmd_build(args)
+    parser.print_help()
     return 0
