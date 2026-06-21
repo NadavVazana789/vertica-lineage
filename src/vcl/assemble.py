@@ -1,0 +1,91 @@
+from __future__ import annotations
+from vcl.collector import collect
+from vcl.sql.parse import parse_unit
+from vcl.expand import qualify_expression, StarUnresolved
+from vcl.lineage import build_statement_lineage
+from vcl.recreate import hop_sql, inline_sql, Hop
+from vcl.stg import is_rename_swap, parse_swap, swap_edges, validate_swaps
+from vcl.schema import SchemaResolver
+from vcl.model import (
+    Graph, BuildReport, Table, Column, table_id, column_id,
+    is_staging_name, is_source_schema,
+)
+
+def _ensure_table(graph: Graph, tid: str):
+    if tid in graph.tables:
+        return
+    schema, name = tid.split(".", 1)
+    graph.tables[tid] = Table(id=tid, schema=schema, name=name,
+                              is_staging=is_staging_name(name),
+                              is_source=is_source_schema(schema))
+
+def _ensure_column(graph: Graph, cid: str):
+    if cid in graph.columns:
+        return
+    schema, name, col = cid.split(".", 2) if cid.count(".") >= 2 else (cid, "", "")
+    tid = f"{schema}.{name}"
+    _ensure_table(graph, tid)
+    graph.columns[cid] = Column(id=cid, table_id=tid, name=col, ordinal=0)
+
+def assemble(repo_root: str, resolver: SchemaResolver):
+    graph = Graph(tables={}, columns={}, table_edges=[], column_edges=[])
+    report = BuildReport()
+    units = collect(repo_root)
+    swap_pairs: list[tuple[str, str]] = []
+    stg_targets: set[str] = set()
+    hops: dict[str, Hop] = {}
+
+    for unit in units:
+        p = parse_unit(unit)
+        st = p.statement
+        if st.parse_status == "unresolved":
+            report.unresolved.append({"origin": st.origin.__dict__, "error": st.error, "sql": st.raw_sql})
+            continue
+        if st.kind == "plumbing":
+            if is_rename_swap(st.raw_sql):
+                swap_pairs.extend(parse_swap(st.raw_sql))
+            continue
+        # data statement
+        try:
+            qualified = qualify_expression(p.expression, resolver)
+        except StarUnresolved as ex:
+            report.unresolved_star.append({"origin": st.origin.__dict__, "table": ex.table})
+            continue
+        lin = build_statement_lineage(st, qualified)
+        tgt_id = table_id(*lin.target)
+        _ensure_table(graph, tgt_id)
+        if is_staging_name(lin.target[1]):
+            stg_targets.add(tgt_id)
+        for te in lin.table_edges:
+            _ensure_table(graph, te.src_table_id)
+            graph.table_edges.append(te)
+        for ce in lin.column_edges:
+            _ensure_column(graph, ce.src_column_id)
+            _ensure_column(graph, ce.dst_column_id)
+            ce.hop_sql = hop_sql(qualified, ce.dst_column_id.rsplit(".", 1)[-1])
+            graph.column_edges.append(ce)
+        for out_col in lin.output_columns:
+            cid = column_id(lin.target[0], lin.target[1], out_col)
+            _ensure_column(graph, cid)
+            parents = [ce.src_column_id for ce in lin.column_edges
+                       if ce.dst_column_id == cid]
+            hops[cid] = Hop(table_id=tgt_id,
+                            hop_sql=hop_sql(qualified, out_col),
+                            parent_columns=parents)
+
+    # swap edges + validation
+    for se in swap_edges(swap_pairs):
+        _ensure_table(graph, se.src_table_id)
+        _ensure_table(graph, se.dst_table_id)
+        graph.table_edges.append(se)
+    report.no_swap = validate_swaps(stg_targets, swap_pairs)
+
+    # full inline recreate per column
+    def producer(col): return hops.get(col)
+    def is_leaf(col):
+        tid = col.rsplit(".", 1)[0]
+        return tid in graph.tables and graph.tables[tid].is_source
+    for cid, col in graph.columns.items():
+        if cid in hops:
+            col.recreate_sql = inline_sql(cid, producer, is_leaf)
+    return graph, report
