@@ -7,7 +7,7 @@ from vcl.recreate import hop_sql, inline_sql, Hop
 from vcl.stg import is_rename_swap, parse_swap, swap_edges, validate_swaps
 from vcl.schema import SchemaResolver
 from vcl.model import (
-    Graph, BuildReport, Table, Column, table_id, column_id,
+    Graph, BuildReport, Table, Column, ColumnEdge, table_id, column_id,
     is_staging_name, is_source_schema,
 )
 
@@ -83,6 +83,23 @@ def assemble(repo_root: str, resolver: SchemaResolver):
         _ensure_table(graph, se.dst_table_id)
         graph.table_edges.append(se)
     report.no_swap = validate_swaps(stg_targets, swap_pairs)
+
+    # Column-level swap: the real table's columns ARE the staging table's columns
+    # (swap renames the table; names identical). Add swap column edges + synthetic
+    # pass-through hops so inline recreate follows real -> stg -> src (spec §7.1).
+    for from_id, to_id in swap_pairs:
+        if not is_staging_name(from_id.split(".")[-1]):
+            continue
+        real_schema, real_name = to_id.split(".", 1)
+        for c in [col for col in graph.columns.values() if col.table_id == from_id]:
+            real_cid = column_id(real_schema, real_name, c.name)
+            _ensure_column(graph, real_cid)
+            graph.column_edges.append(ColumnEdge(
+                src_column_id=c.id, dst_column_id=real_cid,
+                statement_id="swap", transform_kind="swap"))
+            hops[real_cid] = Hop(table_id=to_id,
+                                 hop_sql=f"SELECT {c.name} FROM {from_id}",
+                                 parent_columns=[c.id])
 
     # full inline recreate per column
     def producer(col): return hops.get(col)
