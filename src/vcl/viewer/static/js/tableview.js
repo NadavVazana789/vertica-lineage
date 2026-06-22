@@ -53,12 +53,13 @@ export async function showTableGraph(tableId, direction,
     classer: (n) => n._classes || "",
     onNodeTap: (n) => {
       if (n.parent) {
-        showRecreate(n.id);          // tap a column -> its recreate SQL
-      } else if (n.id === tableId && expandableTables.has(n.id)) {
-        onToggleStaging(n.id);       // tap the focused table box -> expand/collapse staging
-      } else {
-        onRecenter(n.id);            // tap another table box -> navigate to it
+        showRecreate(n.id);                 // tap a column -> its recreate SQL
+      } else if (expandableTables.has(n.id)) {
+        onToggleStaging(n.id);              // tap any table box with staging -> expand/collapse it
       }
+    },
+    onNodeCxtTap: (n) => {
+      onRecenter(n.parent || n.id);         // right-click a table -> open it (recenter)
     },
     onEdgeTap: async (e) => {
       // Prefer the per-hop SQL; if this line spans collapsed staging there is no

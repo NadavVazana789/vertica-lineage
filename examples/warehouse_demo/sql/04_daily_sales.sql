@@ -3,7 +3,7 @@
 INSERT INTO dw.daily_sales_stg
 SELECT
     CAST(order_ts AS DATE) AS order_date,
-    COUNT(order_id)        AS order_count,
+    COUNT(*)               AS order_count,
     SUM(amount)            AS total_amount,
     AVG(amount)            AS avg_amount
 FROM dw.orders

@@ -27,12 +27,13 @@
       <div id="toolbar">
         <button id="back-btn" type="button" disabled>← Back</button>
         <span id="view-title">Select a table</span>
-        <select id="dir-toggle">
-          <option value="both">both</option>
-          <option value="upstream">upstream</option>
-          <option value="downstream">downstream</option>
+        <label id="dir-label" for="dir-toggle">lineage:</label>
+        <select id="dir-toggle" title="Which lineage to show relative to the selected table">
+          <option value="both">upstream + downstream</option>
+          <option value="upstream">upstream only (sources)</option>
+          <option value="downstream">downstream only (consumers)</option>
         </select>
-        <span id="toolbar-hint">tip: click a column → its SQL · click a line → that hop · click a table box to open/expand it</span>
+        <span id="toolbar-hint">tip: click a column → its SQL · click a table → expand its staging · right-click a table → open it</span>
       </div>
       <div id="cy"></div>
     </main>

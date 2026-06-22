@@ -105,6 +105,8 @@ function wireToolbar() {
 
 async function main() {
   wireToolbar();
+  // Right-click on the graph is used to "open" a table — suppress the browser menu.
+  document.getElementById("cy").addEventListener("contextmenu", (e) => e.preventDefault());
   await initBrowse({ onSelectTable: (id) => focusTable(id) });
   setTitle();
 }

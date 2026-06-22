@@ -44,7 +44,7 @@ function buildStyle(dark) {
   ];
 }
 
-export function renderGraph(container, data, { label, classer, onNodeTap, onEdgeTap }) {
+export function renderGraph(container, data, { label, classer, onNodeTap, onEdgeTap, onNodeCxtTap }) {
   if (window.__cy) { try { window.__cy.destroy(); } catch (e) {} window.__cy = null; }
   ensureDagre();
   const elements = [];
@@ -74,6 +74,7 @@ export function renderGraph(container, data, { label, classer, onNodeTap, onEdge
   if (data.focus) cy.getElementById(data.focus).addClass("focus");
   if (onNodeTap) cy.on("tap", "node", (ev) => onNodeTap(ev.target.data()));
   if (onEdgeTap) cy.on("tap", "edge", (ev) => onEdgeTap(ev.target.data()));
+  if (onNodeCxtTap) cy.on("cxttap", "node", (ev) => onNodeCxtTap(ev.target.data()));
   window.__cy = cy;
   return cy;
 }

@@ -40,8 +40,8 @@ def test_back_button_navigates(page, live_server):
     assert page.locator("#back-btn").is_disabled()      # no history yet
     page.click("#table-list .table-item[data-id='dw.orders']")
     page.wait_for_function("window.__cy && window.__cy.nodes().length > 0")
-    # recenter onto the source by tapping its box -> Back returns to dw.orders
-    page.evaluate("window.__cy.getElementById('src_sales.orders_raw').emit('tap')")
+    # open the source by right-clicking its box -> Back returns to dw.orders
+    page.evaluate("window.__cy.getElementById('src_sales.orders_raw').emit('cxttap')")
     page.wait_for_function(
         "document.getElementById('view-title').innerText === 'src_sales.orders_raw'")
     page.click("#back-btn")
