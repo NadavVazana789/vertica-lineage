@@ -11,7 +11,9 @@ function ensureDagre() {
 const STYLE = [
   { selector: "node", style: {
       "label": "data(label)", "font-size": 10, "color": "#fff",
+      "font-family": "ui-monospace, monospace",
       "text-valign": "center", "text-halign": "center",
+      "text-wrap": "wrap", "text-justification": "left",
       "background-color": "#4a7a55", "shape": "round-rectangle",
       "width": "label", "height": "label", "padding": "6px" } },
   { selector: "node.source", style: { "background-color": "#3366cc" } },

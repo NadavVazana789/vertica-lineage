@@ -54,3 +54,11 @@ def test_source_node_tap_recenters(page, live_server):
     page.evaluate("window.__cy.getElementById('src_sales.orders_raw').emit('tap')")
     page.wait_for_function(
         "document.getElementById('view-title').innerText.includes('src_sales.orders_raw')")
+
+
+def test_node_label_includes_columns_with_types(page, live_server):
+    _open_table(page, live_server)
+    # Each table node shows its columns + types under the table name.
+    label = page.evaluate("window.__cy.getElementById('dw.orders').data('label')")
+    assert "amount" in label
+    assert "INT" in label.upper()
