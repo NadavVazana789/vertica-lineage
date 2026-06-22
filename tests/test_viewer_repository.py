@@ -50,3 +50,33 @@ def test_get_table_and_columns(built_artifact):
         assert all("recreate_sql" not in c for c in cols)
     finally:
         repo.close()
+
+
+def test_table_graph_upstream_reaches_src_through_stg_swap(built_artifact):
+    repo = ArtifactRepository(built_artifact)
+    try:
+        g = repo.table_graph("dw.report_stg", direction="upstream")
+        node_ids = {n["id"] for n in g["nodes"]}
+        # report_stg <- orders <- [swap] orders_stg <- src_sales.orders_raw
+        assert {"dw.report_stg", "dw.orders", "dw.orders_stg", "src_sales.orders_raw"} <= node_ids
+        kinds = {(e["src"], e["dst"]): e["transform_kind"] for e in g["edges"]}
+        assert kinds[("dw.orders_stg", "dw.orders")] == "swap"
+        assert kinds[("src_sales.orders_raw", "dw.orders_stg")] == "select"
+        # staging node is present and flagged for the SPA badge
+        stg = next(n for n in g["nodes"] if n["id"] == "dw.orders_stg")
+        assert stg["is_staging"] is True
+    finally:
+        repo.close()
+
+def test_table_graph_downstream_and_both(built_artifact):
+    repo = ArtifactRepository(built_artifact)
+    try:
+        down = repo.table_graph("src_sales.orders_raw", direction="downstream")
+        assert {"dw.orders_stg", "dw.orders", "dw.report_stg"} <= {n["id"] for n in down["nodes"]}
+        both = repo.table_graph("dw.orders", direction="both")
+        ids = {n["id"] for n in both["nodes"]}
+        assert "src_sales.orders_raw" in ids   # upstream
+        assert "dw.report_stg" in ids          # downstream
+        assert both["focus"] == "dw.orders"
+    finally:
+        repo.close()

@@ -55,3 +55,53 @@ class ArtifactRepository:
             "SELECT id, table_id, name, ordinal, data_type, resolved "
             "FROM columns WHERE table_id = ? ORDER BY ordinal, name",
             [table_id.lower()])
+
+    def _table_node(self, table_id: str) -> dict:
+        node = self.get_table(table_id)
+        if node is not None:
+            return node
+        # Defensive: an edge endpoint not registered in `tables`. The Plan-1
+        # assembler registers every endpoint, so this is a safety net only.
+        schema, _, name = table_id.partition(".")
+        return {"id": table_id, "schema": schema, "name": name, "kind": "table",
+                "is_staging": name.lower().endswith("_stg"),
+                "is_source": schema.lower().startswith("src_"),
+                "self_ref": False, "no_swap": False}
+
+    def _walk_tables(self, start: str, direction: str,
+                     node_ids: set, edges: list, edge_seen: set) -> None:
+        if direction == "upstream":
+            where, step = "dst_table_id = ?", "src"
+        else:
+            where, step = "src_table_id = ?", "dst"
+        frontier = [start]
+        visited = {start}
+        while frontier:
+            cur = frontier.pop()
+            rows = self._rows(
+                "SELECT src_table_id AS src, dst_table_id AS dst, transform_kind "
+                f"FROM table_edges WHERE {where}", [cur])
+            for r in rows:
+                key = (r["src"], r["dst"], r["transform_kind"])
+                if key not in edge_seen:
+                    edge_seen.add(key)
+                    edges.append({"src": r["src"], "dst": r["dst"],
+                                  "transform_kind": r["transform_kind"]})
+                nxt = r[step]
+                node_ids.add(nxt)
+                if nxt not in visited:        # cycle-safe: never re-expand a node
+                    visited.add(nxt)
+                    frontier.append(nxt)
+
+    def table_graph(self, table_id: str, direction: str = "both") -> dict:
+        table_id = table_id.lower()
+        node_ids: set = {table_id}
+        edges: list = []
+        edge_seen: set = set()
+        if direction in ("upstream", "both"):
+            self._walk_tables(table_id, "upstream", node_ids, edges, edge_seen)
+        if direction in ("downstream", "both"):
+            self._walk_tables(table_id, "downstream", node_ids, edges, edge_seen)
+        return {"focus": table_id,
+                "nodes": [self._table_node(i) for i in sorted(node_ids)],
+                "edges": edges}
