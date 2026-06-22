@@ -1,8 +1,11 @@
 # src/vcl/viewer/app.py
 from __future__ import annotations
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from vcl.viewer.repository import ArtifactRepository
-from vcl.viewer.models import Health, TableSummary, ColumnSummary, Graph, Direction
+from vcl.viewer.models import (
+    Health, TableSummary, ColumnSummary, Graph, ColumnGraph,
+    RecreateSql, HopSql, Direction,
+)
 
 
 def create_app(repo: ArtifactRepository) -> FastAPI:
@@ -40,5 +43,32 @@ def create_app(repo: ArtifactRepository) -> FastAPI:
         if repo.get_table(table_id) is None:
             raise HTTPException(status_code=404, detail=f"table not found: {table_id}")
         return Graph(**repo.table_graph(table_id, direction=direction.value))
+
+    @app.get("/api/columns/{column_id}/graph", response_model=ColumnGraph)
+    def column_graph(column_id: str, direction: Direction = Direction.both) -> ColumnGraph:
+        if not repo.column_exists(column_id):
+            raise HTTPException(status_code=404, detail=f"column not found: {column_id}")
+        return ColumnGraph(**repo.column_graph(column_id, direction=direction.value))
+
+    @app.get("/api/tables/{table_id}/column-graph", response_model=ColumnGraph)
+    def table_column_graph(table_id: str,
+                           direction: Direction = Direction.upstream) -> ColumnGraph:
+        if repo.get_table(table_id) is None:
+            raise HTTPException(status_code=404, detail=f"table not found: {table_id}")
+        return ColumnGraph(**repo.table_column_graph(table_id, direction=direction.value))
+
+    @app.get("/api/columns/{column_id}/recreate", response_model=RecreateSql)
+    def recreate(column_id: str) -> RecreateSql:
+        if not repo.column_exists(column_id):
+            raise HTTPException(status_code=404, detail=f"column not found: {column_id}")
+        return RecreateSql(column_id=column_id.lower(),
+                           recreate_sql=repo.get_recreate_sql(column_id))
+
+    @app.get("/api/column-edges/hop", response_model=HopSql)
+    def hop(src: str = Query(...), dst: str = Query(...)) -> HopSql:
+        edge = repo.get_hop_sql(src, dst)
+        if edge is None:
+            raise HTTPException(status_code=404, detail=f"no edge {src} -> {dst}")
+        return HopSql(**edge)
 
     return app

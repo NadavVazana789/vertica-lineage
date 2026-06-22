@@ -190,3 +190,7 @@ class ArtifactRepository:
             "FROM column_edges WHERE src_column_id = ? AND dst_column_id = ?",
             [src_column_id.lower(), dst_column_id.lower()])
         return rows[0] if rows else None
+
+    def column_exists(self, column_id: str) -> bool:
+        return bool(self._rows(
+            "SELECT 1 FROM columns WHERE id = ? LIMIT 1", [column_id.lower()]))

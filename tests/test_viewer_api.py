@@ -57,3 +57,36 @@ def test_table_graph_endpoint(built_artifact):
     assert c.get("/api/tables/dw.nope/graph").status_code == 404
     # wire key must be "schema" (not "schema_") on graph nodes
     assert all("schema" in n for n in g["nodes"])
+
+
+def test_column_graph_endpoint(built_artifact):
+    c = _client(built_artifact)
+    g = c.get("/api/columns/dw.report_stg.total/graph?direction=upstream").json()
+    assert {n["id"] for n in g["nodes"]} >= {"dw.orders.amount", "src_sales.orders_raw.amount"}
+    assert c.get("/api/columns/dw.nope.col/graph").status_code == 404
+    assert c.get("/api/columns/dw.report_stg.total/graph?direction=x").status_code == 422
+
+def test_table_column_graph_endpoint(built_artifact):
+    c = _client(built_artifact)
+    g = c.get("/api/tables/dw.report_stg/column-graph?direction=upstream").json()
+    assert g["focus"] == "dw.report_stg"
+    assert {n["id"] for n in g["nodes"]} >= {"dw.report_stg.total", "dw.report_stg.order_id"}
+    assert c.get("/api/tables/dw.nope/column-graph").status_code == 404
+
+def test_recreate_endpoint(built_artifact):
+    c = _client(built_artifact)
+    body = c.get("/api/columns/dw.report_stg.total/recreate").json()
+    assert body["recreate_sql"].upper().startswith("WITH")
+    # exists but unproduced -> recreate_sql null, still 200
+    src = c.get("/api/columns/src_sales.orders_raw.amount/recreate")
+    assert src.status_code == 200 and src.json()["recreate_sql"] is None
+    # missing column -> 404
+    assert c.get("/api/columns/dw.nope.col/recreate").status_code == 404
+
+def test_hop_endpoint(built_artifact):
+    c = _client(built_artifact)
+    hop = c.get("/api/column-edges/hop?src=dw.orders.amount&dst=dw.report_stg.total").json()
+    assert "SUM(" in hop["hop_sql"]
+    swap = c.get("/api/column-edges/hop?src=dw.orders_stg.amount&dst=dw.orders.amount").json()
+    assert swap["transform_kind"] == "swap" and swap["hop_sql"] is None
+    assert c.get("/api/column-edges/hop?src=a.b.c&dst=d.e.f").status_code == 404
