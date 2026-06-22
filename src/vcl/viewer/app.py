@@ -1,5 +1,6 @@
 # src/vcl/viewer/app.py
 from __future__ import annotations
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Query
 from vcl.viewer.repository import ArtifactRepository
 from vcl.viewer.models import (
@@ -9,7 +10,14 @@ from vcl.viewer.models import (
 
 
 def create_app(repo: ArtifactRepository) -> FastAPI:
-    app = FastAPI(title="vcl viewer", description="Read-only Vertica column-lineage viewer")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        repo.close()
+
+    app = FastAPI(title="vcl viewer",
+                  description="Read-only Vertica column-lineage viewer",
+                  lifespan=lifespan)
     app.state.repo = repo
 
     @app.get("/api/health", response_model=Health)

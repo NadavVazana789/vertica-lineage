@@ -1,4 +1,5 @@
 # tests/test_viewer_repository.py
+import concurrent.futures
 from vcl.viewer.repository import ArtifactRepository
 
 def test_build_meta_and_report(built_artifact):
@@ -104,6 +105,40 @@ def test_table_column_graph_unions_all_columns(built_artifact):
         assert g["focus"] == "dw.report_stg"
     finally:
         repo.close()
+
+def test_concurrent_reads_thread_safe(built_artifact):
+    """Verify ArtifactRepository is safe for concurrent reads from multiple threads.
+
+    A single connection is shared; each query uses self._con.cursor() —
+    DuckDB's documented pattern for concurrent reads across threads.
+    """
+    repo = ArtifactRepository(built_artifact)
+    try:
+        expected_schemas = ["dw", "src_sales"]
+        expected_graph_nodes = {
+            "dw.report_stg", "dw.orders", "dw.orders_stg", "src_sales.orders_raw"
+        }
+
+        def do_schemas():
+            return repo.schemas()
+
+        def do_graph():
+            g = repo.table_graph("dw.report_stg", "upstream")
+            return {n["id"] for n in g["nodes"]}
+
+        tasks = [do_schemas if i % 2 == 0 else do_graph for i in range(20)]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            futures = [pool.submit(t) for t in tasks]
+            results = [f.result() for f in concurrent.futures.as_completed(futures)]
+
+        for r in results:
+            if isinstance(r, list):
+                assert r == expected_schemas
+            else:
+                assert expected_graph_nodes <= r
+    finally:
+        repo.close()
+
 
 def test_recreate_and_hop_sql(built_artifact):
     repo = ArtifactRepository(built_artifact)

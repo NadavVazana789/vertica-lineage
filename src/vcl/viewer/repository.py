@@ -5,7 +5,12 @@ import duckdb
 
 
 class ArtifactRepository:
-    """Read-only access to a lineage artifact (spec §8). Issues only SELECTs."""
+    """Read-only access to a lineage artifact (spec §8). Issues only SELECTs.
+
+    Thread-safety: a single read-only connection is shared; each query runs on
+    its own ``self._con.cursor()``, DuckDB's documented pattern for concurrent
+    reads across threads.
+    """
 
     def __init__(self, path: str):
         self._con = duckdb.connect(path, read_only=True)
@@ -14,6 +19,8 @@ class ArtifactRepository:
         self._con.close()
 
     def _rows(self, sql: str, params: list | None = None) -> list[dict]:
+        # cursor() returns an independent connection sharing the same database —
+        # safe to call concurrently from multiple threads (DuckDB documented pattern).
         cur = self._con.cursor()
         cur.execute(sql, params or [])
         cols = [d[0] for d in cur.description]
@@ -107,6 +114,7 @@ class ArtifactRepository:
                 "edges": edges}
 
     def _column_node(self, column_id: str) -> dict:
+        column_id = column_id.lower()
         rows = self._rows(
             "SELECT c.id AS id, c.table_id AS table_id, c.name AS name, "
             "t.is_staging AS is_staging, t.is_source AS is_source "
