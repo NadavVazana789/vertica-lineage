@@ -15,11 +15,20 @@ def test_browse_lists_tables_and_excludes_staging(page, live_server):
 
 def test_search_filters_table_list(page, live_server):
     page.goto(live_server)
+    page.wait_for_selector("#table-list .table-item")
     page.fill("#search", "orders_raw")
+    # The filter is correct when every remaining row matches the query (no
+    # leftover non-matches) and at least one row is shown. Avoid hardcoding the
+    # match count, which couples the test to the exact fixture contents.
     page.wait_for_function(
-        "document.querySelectorAll('#table-list .table-item').length === 1")
+        """() => {
+          const items = [...document.querySelectorAll('#table-list .table-item')];
+          return items.length > 0 &&
+                 items.every(el => el.textContent.includes('orders_raw'));
+        }""")
     items = page.locator("#table-list .table-item").all_inner_texts()
-    assert items == ["src_sales.orders_raw"]
+    assert "src_sales.orders_raw" in items
+    assert all("orders_raw" in t for t in items)
 
 
 def test_select_table_sets_title(page, live_server):
