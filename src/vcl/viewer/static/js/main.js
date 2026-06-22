@@ -1,15 +1,23 @@
 // src/vcl/viewer/static/js/main.js
-import { api } from "./api.js";
+import { initBrowse } from "./browse.js";
 
-// Task 1 slice: confirm the app loads and the API is reachable.
-// Browse/graph/health wiring is added in later tasks.
+const state = { tableId: null, view: "table", direction: "both" };
+
+function setTitle() {
+  document.getElementById("view-title").textContent =
+    state.tableId ? `${state.tableId} — ${state.view} view` : "Select a table";
+}
+
 async function main() {
-  try {
-    await api.schemas();
-    console.log("vcl viewer loaded");
-  } catch (e) {
-    console.error("vcl viewer failed to reach API", e);
-  }
+  await initBrowse({
+    onSelectTable: (id) => {
+      state.tableId = id;
+      state.view = "table";
+      setTitle();
+      // graph rendering wired in Task 3
+    },
+  });
+  setTitle();
 }
 
 main();

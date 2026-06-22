@@ -13,3 +13,22 @@ def built_artifact(tmp_path_factory):
     rc = main(["build", "--repo", str(fixture_repo), "--out", str(out)])
     assert rc == 0
     return str(out)
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "e2e: browser end-to-end tests (require pytest-playwright + chromium)")
+
+
+def pytest_collection_modifyitems(config, items):
+    try:
+        import playwright  # noqa: F401
+        have_pw = True
+    except Exception:
+        have_pw = False
+    if have_pw:
+        return
+    skip = pytest.mark.skip(reason="pytest-playwright/chromium not installed")
+    for item in items:
+        if "e2e" in item.keywords:
+            item.add_marker(skip)
