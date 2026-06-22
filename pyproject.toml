@@ -8,6 +8,7 @@ dependencies = ["sqlglot==25.24.0", "duckdb==1.1.3"]
 vertica = ["vertica-python==1.4.0"]
 viewer = ["fastapi==0.115.5", "uvicorn==0.32.1"]
 dev = ["pytest==8.3.3", "fastapi==0.115.5", "uvicorn==0.32.1", "httpx==0.27.2"]
+e2e = ["pytest-playwright==0.5.2"]
 
 [project.scripts]
 vcl = "vcl.cli:main"
