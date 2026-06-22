@@ -1,7 +1,9 @@
 # src/vcl/viewer/app.py
 from __future__ import annotations
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.staticfiles import StaticFiles
 from vcl.viewer.repository import ArtifactRepository
 from vcl.viewer.models import (
     Health, TableSummary, ColumnSummary, Graph, ColumnGraph,
@@ -78,5 +80,10 @@ def create_app(repo: ArtifactRepository) -> FastAPI:
         if edge is None:
             raise HTTPException(status_code=404, detail=f"no edge {src} -> {dst}")
         return HopSql(**edge)
+
+    # Serve the SPA. Mounted LAST so the /api/* routes above take precedence.
+    static_dir = Path(__file__).parent / "static"
+    if static_dir.is_dir():
+        app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="spa")
 
     return app
