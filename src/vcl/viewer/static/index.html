@@ -25,6 +25,7 @@
     </aside>
     <main id="content">
       <div id="toolbar">
+        <button id="back-btn" type="button" disabled>← Back</button>
         <span id="view-title">Select a table</span>
         <button id="tab-table" type="button">Table view</button>
         <button id="tab-columns" type="button">Column view</button>
@@ -33,7 +34,7 @@
           <option value="upstream">upstream</option>
           <option value="downstream">downstream</option>
         </select>
-        <span id="toolbar-hint">tip: click a table to open it; click the focused table to expand its staging</span>
+        <span id="toolbar-hint">tip: click a column for its lineage · click the focused table to expand staging</span>
       </div>
       <div id="cy"></div>
     </main>
@@ -42,9 +43,9 @@
         <div id="table-name"></div>
         <div id="col-list"></div>
       </div>
-      <div id="sql-title"></div>
-      <pre id="sql-text"></pre>
-      <button id="copy-btn" type="button">Copy</button>
+      <div id="sql-title" hidden></div>
+      <pre id="sql-text" hidden></pre>
+      <button id="copy-btn" type="button" hidden>Copy</button>
       <pre id="health-panel" hidden></pre>
     </aside>
   </div>

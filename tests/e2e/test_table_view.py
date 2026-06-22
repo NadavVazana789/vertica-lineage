@@ -76,6 +76,14 @@ def test_column_lineage_edges_present(page, live_server):
     assert all(s.count(".") >= 2 and t.count(".") >= 2 for s, t in endpoints)
 
 
+def test_column_tap_opens_column_view(page, live_server):
+    _open_table(page, live_server)
+    # Tapping a column (not the table box) switches to the column view.
+    page.evaluate("window.__cy.getElementById('dw.orders.amount').emit('tap')")
+    page.wait_for_function(
+        "document.getElementById('view-title').innerText.includes('column view')")
+
+
 def test_edge_tap_shows_recreate_sql(page, live_server):
     _open_table(page, live_server)
     # Clicking a lineage line shows the recreate SQL of the column it produced.

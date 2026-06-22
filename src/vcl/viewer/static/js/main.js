@@ -4,6 +4,7 @@ import { showTableGraph } from "./tableview.js";
 import { showColumnGraph } from "./columnview.js";
 import { showHealth } from "./health.js";
 import { showTableInfo } from "./tableinfo.js";
+import { clearSql } from "./sqlpanel.js";
 
 const state = {
   tableId: null,
@@ -12,9 +13,23 @@ const state = {
   expanded: new Set(), // real table ids whose staging is currently expanded
 };
 
+// Navigation history (Back button). Each entry is a {tableId, view, expanded}.
+const history = [];
+
 function setTitle() {
   document.getElementById("view-title").textContent =
     state.tableId ? `${state.tableId} — ${state.view} view` : "Select a table";
+}
+
+function updateBackBtn() {
+  document.getElementById("back-btn").disabled = history.length === 0;
+}
+
+function pushHistory() {
+  if (state.tableId) {
+    history.push({ tableId: state.tableId, view: state.view, expanded: new Set(state.expanded) });
+    updateBackBtn();
+  }
 }
 
 // Renders are async (they fetch). If two are kicked off close together (e.g.
@@ -32,6 +47,7 @@ async function render() {
       expanded: state.expanded,
       isCurrent,
       onRecenter: (id) => focusTable(id),
+      onOpenColumns: (id) => openColumns(id),
       onToggleStaging: (id) => {
         if (state.expanded.has(id)) state.expanded.delete(id);
         else state.expanded.add(id);
@@ -40,17 +56,44 @@ async function render() {
     });
   } else {
     // Column view keeps staging columns visible so per-hop SQL stays intact.
-    await showColumnGraph(state.tableId, "upstream", { isCurrent });
+    await showColumnGraph(state.tableId, state.direction, {
+      isCurrent,
+      onRecenter: (id) => openColumns(id),
+    });
   }
 }
 
-// Change the focused table: reset staging expansion, refresh the column list,
-// then re-render the graph.
+// Focus a table in the table view (records history, resets expansion + SQL).
 function focusTable(id) {
+  pushHistory();
   state.tableId = id;
+  state.view = "table";
   state.expanded = new Set();
+  clearSql();
   showTableInfo(id);
   render();
+}
+
+// Open the column view for a table (records history).
+function openColumns(id) {
+  pushHistory();
+  state.tableId = id;
+  state.view = "column";
+  clearSql();
+  showTableInfo(id);
+  render();
+}
+
+function goBack() {
+  const prev = history.pop();
+  if (!prev) return;
+  state.tableId = prev.tableId;
+  state.view = prev.view;
+  state.expanded = prev.expanded;
+  clearSql();
+  showTableInfo(state.tableId);
+  render();
+  updateBackBtn();
 }
 
 function wireTheme() {
@@ -69,17 +112,22 @@ function wireTheme() {
 }
 
 function wireToolbar() {
+  document.getElementById("back-btn").addEventListener("click", goBack);
   document.getElementById("tab-table").addEventListener("click", () => {
+    if (!state.tableId || state.view === "table") return;
+    pushHistory();
     state.view = "table";
     render();
   });
   document.getElementById("tab-columns").addEventListener("click", () => {
+    if (!state.tableId || state.view === "column") return;
+    pushHistory();
     state.view = "column";
     render();
   });
   document.getElementById("dir-toggle").addEventListener("change", (e) => {
     state.direction = e.target.value;
-    if (state.view === "table") render();
+    render();
   });
   document.getElementById("copy-btn").addEventListener("click", () => {
     const text = document.getElementById("sql-text").textContent || "";
@@ -93,12 +141,7 @@ function wireToolbar() {
 
 async function main() {
   wireToolbar();
-  await initBrowse({
-    onSelectTable: (id) => {
-      state.view = "table";
-      focusTable(id);
-    },
-  });
+  await initBrowse({ onSelectTable: (id) => focusTable(id) });
   setTitle();
 }
 

@@ -68,6 +68,8 @@ export function renderGraph(container, data, { label, classer, onNodeTap, onEdge
     elements,
     style: buildStyle(document.body.classList.contains("dark")),
     layout: { name: "dagre", rankDir: "LR", nodeSep: 30, rankSep: 70 },
+    minZoom: 0.2,
+    maxZoom: 2.5,
   });
   if (data.focus) cy.getElementById(data.focus).addClass("focus");
   if (onNodeTap) cy.on("tap", "node", (ev) => onNodeTap(ev.target.data()));
