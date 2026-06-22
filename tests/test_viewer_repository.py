@@ -80,3 +80,42 @@ def test_table_graph_downstream_and_both(built_artifact):
         assert both["focus"] == "dw.orders"
     finally:
         repo.close()
+
+
+def test_column_graph_upstream_chain(built_artifact):
+    repo = ArtifactRepository(built_artifact)
+    try:
+        g = repo.column_graph("dw.report_stg.total", direction="upstream")
+        ids = {n["id"] for n in g["nodes"]}
+        # total <- dw.orders.amount <- [swap] dw.orders_stg.amount <- src_sales.orders_raw.amount
+        assert {"dw.report_stg.total", "dw.orders.amount",
+                "dw.orders_stg.amount", "src_sales.orders_raw.amount"} <= ids
+        stg = next(n for n in g["nodes"] if n["id"] == "dw.orders_stg.amount")
+        assert stg["is_staging"] is True and stg["table_id"] == "dw.orders_stg"
+    finally:
+        repo.close()
+
+def test_table_column_graph_unions_all_columns(built_artifact):
+    repo = ArtifactRepository(built_artifact)
+    try:
+        g = repo.table_column_graph("dw.report_stg", direction="upstream")
+        ids = {n["id"] for n in g["nodes"]}
+        assert {"dw.report_stg.order_id", "dw.report_stg.total"} <= ids
+        assert g["focus"] == "dw.report_stg"
+    finally:
+        repo.close()
+
+def test_recreate_and_hop_sql(built_artifact):
+    repo = ArtifactRepository(built_artifact)
+    try:
+        rec = repo.get_recreate_sql("dw.report_stg.total")
+        assert rec and rec.upper().startswith("WITH") and "src_sales.orders_raw" in rec
+        assert repo.get_recreate_sql("src_sales.orders_raw.amount") is None  # src leaf
+        assert repo.get_recreate_sql("dw.nope.col") is None
+        hop = repo.get_hop_sql("dw.orders.amount", "dw.report_stg.total")
+        assert hop is not None and "SUM(" in hop["hop_sql"]
+        swap = repo.get_hop_sql("dw.orders_stg.amount", "dw.orders.amount")
+        assert swap is not None and swap["transform_kind"] == "swap" and swap["hop_sql"] is None
+        assert repo.get_hop_sql("a.b.c", "d.e.f") is None
+    finally:
+        repo.close()
