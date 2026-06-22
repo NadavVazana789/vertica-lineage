@@ -26,6 +26,7 @@ const STYLE = [
 ];
 
 export function renderGraph(container, data, { label, classer, onNodeTap, onEdgeTap }) {
+  if (window.__cy) { try { window.__cy.destroy(); } catch (e) {} window.__cy = null; }
   ensureDagre();
   const elements = [];
   for (const n of data.nodes) {
