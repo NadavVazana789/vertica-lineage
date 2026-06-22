@@ -20,6 +20,18 @@ const STYLE = [
   { selector: "node.staging", style: {
       "background-color": "#cc8833", "border-width": 2, "border-color": "#aa6600" } },
   { selector: "node.focus", style: { "border-width": 3, "border-color": "#000" } },
+  // Compound parent = a table box wrapping its column child-nodes.
+  { selector: ":parent", style: {
+      "label": "data(label)", "font-size": 12, "font-weight": "bold",
+      "color": "#33414f", "text-valign": "top", "text-halign": "center",
+      "text-margin-y": -2, "font-family": "system-ui, sans-serif",
+      "background-color": "#7f8c9b", "background-opacity": 0.10,
+      "border-width": 1, "border-color": "#b0bcc8",
+      "shape": "round-rectangle", "padding": "12px" } },
+  { selector: ":parent.source", style: { "border-color": "#3366cc", "border-width": 2 } },
+  { selector: ":parent.staging", style: {
+      "border-color": "#cc8833", "border-width": 2, "background-color": "#cc8833" } },
+  { selector: ":parent.focus", style: { "border-color": "#111", "border-width": 3 } },
   { selector: "edge", style: {
       "width": 1.5, "line-color": "#999", "target-arrow-color": "#999",
       "target-arrow-shape": "triangle", "curve-style": "bezier" } },

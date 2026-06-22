@@ -10,11 +10,24 @@ header h1 { font-size: 16px; margin: 0; }
 #search { width: 100%; padding: 6px; margin-bottom: 8px; }
 .table-item { padding: 6px 8px; cursor: pointer; border-radius: 4px; font-size: 13px; }
 .table-item:hover { background: #eef3f8; }
+
+/* Browse: schema folders */
+.schema-folder { margin-bottom: 2px; }
+.schema-header { display: flex; align-items: center; gap: 6px; padding: 4px 6px;
+  cursor: pointer; font-weight: 600; font-size: 12px; color: #33414f; border-radius: 4px; }
+.schema-header:hover { background: #eef3f8; }
+.schema-caret { font-size: 10px; display: inline-block; }
+.schema-folder.collapsed .schema-caret { transform: rotate(-90deg); }
+.schema-folder.collapsed .schema-tables { display: none; }
+.schema-count { margin-left: auto; color: #8a98a6; font-weight: 400; }
+.schema-tables .table-item { margin-left: 14px; }
+
 #content { display: flex; flex-direction: column; min-width: 0; }
 #toolbar { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid #eee; }
 #view-title { font-weight: 600; margin-right: auto; }
 #toolbar-hint { font-size: 11px; color: #888; font-style: italic; }
-#cy { flex: 1; min-height: 0; }
+/* Keep the graph canvas light in both themes so node labels stay readable. */
+#cy { flex: 1; min-height: 0; background: #fafbfc; }
 #detail { border-left: 1px solid #ddd; padding: 8px; overflow: auto; }
 
 /* Selected-table column list */
@@ -38,6 +51,9 @@ body.dark #detail { border-left-color: #2a3a4d; }
 body.dark #toolbar { border-bottom-color: #2a3a4d; }
 body.dark #toolbar-hint { color: #6f8197; }
 body.dark .table-item:hover { background: #1b2737; }
+body.dark .schema-header { color: #c4d2df; }
+body.dark .schema-header:hover { background: #1b2737; }
+body.dark .schema-count { color: #6f8197; }
 body.dark #search { background: #1b2737; color: #d6e2f0; border: 1px solid #2a3a4d; }
 body.dark #table-name { border-bottom-color: #2a3a4d; }
 body.dark .col-name { color: #d6e2f0; }

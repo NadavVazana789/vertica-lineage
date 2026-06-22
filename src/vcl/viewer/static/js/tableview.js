@@ -1,9 +1,14 @@
 // src/vcl/viewer/static/js/tableview.js
+//
+// Table view: each table is a compound "box" containing its columns as child
+// nodes, with column -> column lineage edges (the line for each column points
+// back to the column(s) that produced it in the previous hop). Staging tables
+// are collapsed by default; tapping the focused table expands/collapses its
+// staging, tapping any OTHER table recenters onto it.
 import { api } from "./api.js";
-import { renderGraph, collapseGraph, lineageLabel, lineageClasses } from "./graph.js";
+import { renderGraph, collapseGraph } from "./graph.js";
 
-// Columns never change within a session, so cache them across re-renders
-// (expanding/collapsing staging re-renders the whole graph).
+// Column lists never change within a session, so cache them across re-renders.
 const _colCache = new Map();
 async function columnsFor(id) {
   if (_colCache.has(id)) return _colCache.get(id);
@@ -17,41 +22,79 @@ async function columnsFor(id) {
   return cols;
 }
 
-function nodeLabel(n, columns, expandable, expanded) {
-  const head =
-    lineageLabel(n) +
-    (expandable.has(n.id) ? (expanded.has(n.id) ? "  ⊖" : "  ⊕") : "");
-  const lines = columns.map((c) => (c.data_type ? `${c.name} : ${c.data_type}` : c.name));
-  return lines.length ? `${head}\n${"─".repeat(Math.min(head.length + 2, 28))}\n${lines.join("\n")}` : head;
-}
-
-// `expanded` is a Set of real table ids whose staging should be shown.
-// onToggleStaging(realId) flips a real table's expansion; onRecenter(id) refocuses.
 export async function showTableGraph(tableId, direction, { expanded, onRecenter, onToggleStaging }) {
-  const data = await api.tableGraph(tableId, direction);
-  const collapsed = collapseGraph(data, (realId) => expanded.has(realId));
-  const { expandable, swapMap } = collapsed;
+  const colGraph = await api.tableColumnGraph(tableId, direction);
+  const origById = {};
+  for (const n of colGraph.nodes) origById[n.id] = n;
 
-  // Fetch (cached) columns for every visible node so each table node can show
-  // its column list with types under the table name.
-  const colsByTable = {};
+  // Collapse staging columns unless their table is expanded.
+  const collapsed = collapseGraph(colGraph, (realColId) => {
+    const n = origById[realColId];
+    return n ? expanded.has(n.table_id) : false;
+  });
+
+  // Tables that have staging (so they can be expanded): the real columns that a
+  // staging column swaps into, mapped back to their table.
+  const expandableTables = new Set();
+  for (const realColId of collapsed.expandable) {
+    const n = origById[realColId];
+    if (n) expandableTables.add(n.table_id);
+  }
+
+  // Per-table metadata + per-column data types for labels.
+  const tables = new Map(); // table_id -> {is_staging, is_source}
+  for (const n of collapsed.nodes) {
+    if (!tables.has(n.table_id)) {
+      tables.set(n.table_id, { is_staging: n.is_staging, is_source: n.is_source });
+    }
+  }
+  const typeById = {};
   await Promise.all(
-    collapsed.nodes.map((n) =>
-      columnsFor(n.id).then((cols) => { colsByTable[n.id] = cols; })
+    [...tables.keys()].map((tid) =>
+      columnsFor(tid).then((cols) => {
+        for (const c of cols) typeById[c.id] = c.data_type;
+      })
     )
   );
 
+  // Build compound elements: one parent node per table + one child per column.
+  const nodes = [];
+  for (const [tid, meta] of tables) {
+    const head =
+      tid + (expandableTables.has(tid) ? (expanded.has(tid) ? "  ⊖" : "  ⊕") : "");
+    nodes.push({
+      id: tid,
+      label: head,
+      _isTable: true,
+      _classes: [
+        meta.is_staging ? "staging" : "",
+        meta.is_source ? "source" : "",
+      ].filter(Boolean).join(" "),
+    });
+  }
+  for (const n of collapsed.nodes) {
+    const t = typeById[n.id];
+    nodes.push({
+      ...n,
+      parent: n.table_id,
+      label: n.name + (t ? ` : ${t}` : ""),
+      _classes: [
+        n.is_staging ? "staging" : "",
+        n.is_source ? "source" : "",
+      ].filter(Boolean).join(" "),
+    });
+  }
+
   const container = document.getElementById("cy");
-  renderGraph(container, collapsed, {
-    label: (n) => nodeLabel(n, colsByTable[n.id] || [], expandable, expanded),
-    classer: lineageClasses,
+  renderGraph(container, { focus: tableId, nodes, edges: collapsed.edges }, {
+    label: (n) => n.label,
+    classer: (n) => n._classes || "",
     onNodeTap: (n) => {
-      if (expandable.has(n.id)) {
-        onToggleStaging(n.id);                 // real table with staging: expand/collapse
-      } else if (n.is_staging && swapMap[n.id]) {
-        onToggleStaging(swapMap[n.id]);        // a shown staging node: collapse its parent
+      const tid = n.parent || n.id; // a column resolves to its table
+      if (tid === tableId && expandableTables.has(tid)) {
+        onToggleStaging(tid);       // tap the focused table to expand/collapse staging
       } else {
-        onRecenter(n.id);                      // source / leaf: recenter
+        onRecenter(tid);            // tap any other table to navigate to it
       }
     },
   });

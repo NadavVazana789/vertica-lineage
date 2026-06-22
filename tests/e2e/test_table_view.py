@@ -56,9 +56,21 @@ def test_source_node_tap_recenters(page, live_server):
         "document.getElementById('view-title').innerText.includes('src_sales.orders_raw')")
 
 
-def test_node_label_includes_columns_with_types(page, live_server):
+def test_columns_are_child_nodes_with_types(page, live_server):
     _open_table(page, live_server)
-    # Each table node shows its columns + types under the table name.
-    label = page.evaluate("window.__cy.getElementById('dw.orders').data('label')")
+    # Columns render as child nodes inside their table box, labelled name : TYPE.
+    parent = page.evaluate("window.__cy.getElementById('dw.orders.amount').data('parent')")
+    assert parent == "dw.orders"
+    label = page.evaluate("window.__cy.getElementById('dw.orders.amount').data('label')")
     assert "amount" in label
     assert "INT" in label.upper()
+
+
+def test_column_lineage_edges_present(page, live_server):
+    _open_table(page, live_server)
+    # Edges connect columns to the columns that produced them (not just tables).
+    endpoints = page.evaluate(
+        "window.__cy.edges().map(e => [e.source().id(), e.target().id()])")
+    # every edge endpoint is a column id (schema.table.column = 2 dots), not a table
+    assert endpoints, "expected column-level edges"
+    assert all(s.count(".") >= 2 and t.count(".") >= 2 for s, t in endpoints)
