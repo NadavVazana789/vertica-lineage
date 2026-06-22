@@ -1,6 +1,7 @@
 // src/vcl/viewer/static/js/main.js
 import { initBrowse } from "./browse.js";
 import { showTableGraph } from "./tableview.js";
+import { showColumnGraph } from "./columnview.js";
 
 const state = { tableId: null, view: "table", direction: "both" };
 
@@ -16,6 +17,8 @@ async function render() {
     await showTableGraph(state.tableId, state.direction, {
       onRecenter: (id) => { state.tableId = id; render(); },
     });
+  } else {
+    await showColumnGraph(state.tableId, "upstream");
   }
 }
 
@@ -23,9 +26,16 @@ function wireToolbar() {
   document.getElementById("tab-table").addEventListener("click", () => {
     state.view = "table"; render();
   });
+  document.getElementById("tab-columns").addEventListener("click", () => {
+    state.view = "column"; render();
+  });
   document.getElementById("dir-toggle").addEventListener("change", (e) => {
     state.direction = e.target.value;
     if (state.view === "table") render();
+  });
+  document.getElementById("copy-btn").addEventListener("click", () => {
+    const text = document.getElementById("sql-text").textContent || "";
+    if (text) navigator.clipboard.writeText(text);
   });
 }
 
