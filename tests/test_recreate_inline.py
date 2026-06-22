@@ -67,6 +67,24 @@ def test_inline_merges_sibling_columns_of_shared_table():
     assert {"order_id", "amount"} <= proj_names
 
 
+def test_inline_disambiguates_same_table_name_across_schemas():
+    # Two non-leaf tables both named 't', in different schemas, in one chain.
+    # Naively aliasing CTEs by table name collapses them; aliases must stay unique
+    # so the chain still reaches the source.
+    hops = {
+        "b.t.x": Hop("b.t", "SELECT x FROM a.t", ["a.t.x"]),
+        "a.t.x": Hop("a.t", "SELECT x FROM src.t", ["src.t.x"]),
+    }
+    out = inline_sql("b.t.x", lambda c: hops.get(c), lambda c: c.startswith("src."))
+
+    sqlglot.parse_one(out, read="vertica")          # valid SQL
+    aliases = _cte_aliases(out)
+    assert len(aliases) == 2
+    assert len(aliases) == len(set(aliases)), f"colliding CTE aliases: {aliases}"
+    # the chain is not collapsed: the leaf source table is still referenced
+    assert "src.t" in out.lower()
+
+
 def test_inline_cuts_cycle():
     hops = {
         "dw.a.x": Hop("dw.a", "SELECT x FROM dw.a_stg", ["dw.a_stg.x"]),

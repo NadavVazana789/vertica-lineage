@@ -3,9 +3,9 @@
   * wide tables (50+ columns) feeding wide tables down a multi-layer chain,
   * the Vertica analytic ``LIMIT n OVER (...)`` clause.
 
-Built as 6 parallel chains of 10 layers (= 60 schemas). Table names are unique
-per layer (src_cK.t0 -> wh_cK_1.t1 -> ...); see the README note about same-named
-tables across schemas colliding in recreate CTE aliases.
+Built as 6 parallel chains of 10 layers (= 60 schemas). Every table is named 't'
+(same name reused across schemas, as real warehouses do) to exercise recreate
+CTE-alias disambiguation at depth.
 """
 import time
 from pathlib import Path
@@ -27,18 +27,18 @@ def _gen_repo(root: Path):
 
     ddl, sql = [], []
     for k in range(N_CHAINS):
-        # layer 0 is the source (src_ prefix -> leaf); layers 1..DEPTH-1 warehouse
+        # layer 0 is the source (src_ prefix -> leaf); layers 1..DEPTH-1 warehouse.
+        # every table is named 't' -> the SAME name reused across all 60 schemas.
         schemas = [f"src_c{k}"] + [f"wh_c{k}_{j}" for j in range(1, DEPTH)]
         for j, sch in enumerate(schemas):
-            ddl.append(f"CREATE TABLE {sch}.t{j} ({coldef});")
+            ddl.append(f"CREATE TABLE {sch}.t ({coldef});")
             if j > 0:
-                prev = f"{schemas[j-1]}.t{j-1}"
-                sql.append(f"INSERT INTO {sch}.t{j} SELECT {collist} FROM {prev};")
+                sql.append(f"INSERT INTO {sch}.t SELECT {collist} FROM {schemas[j-1]}.t;")
 
     # one Vertica analytic LIMIT .. OVER, fed from a source table
     ddl.append(f"CREATE TABLE src_c0.topk ({cols[0]} INT, {cols[1]} INT);")
     sql.append(
-        f"INSERT INTO src_c0.topk SELECT {cols[0]}, {cols[1]} FROM src_c0.t0 "
+        f"INSERT INTO src_c0.topk SELECT {cols[0]}, {cols[1]} FROM src_c0.t "
         f"LIMIT 1 OVER (PARTITION BY {cols[0]} ORDER BY {cols[1]} DESC);")
 
     (root / "ddl" / "all.sql").write_text("\n".join(ddl), encoding="utf-8")
@@ -65,14 +65,17 @@ def test_scale_many_schemas_wide_chains(tmp_path, capsys):
         assert len(r.schemas()) >= N_CHAINS * DEPTH         # >= 60 schemas
         n_tables = len(r.tables())
 
-        # deepest layer of chain 0 still inlines all the way back to its source
-        deep = f"wh_c0_{DEPTH-1}.t{DEPTH-1}.c00"
+        # deepest layer of chain 0 still inlines all the way back to its source,
+        # even though every table in the chain is named 't' (alias disambiguation)
+        deep = f"wh_c0_{DEPTH-1}.t.c00"
         rec = r.get_recreate_sql(deep)
         assert rec and "src_c0" in rec
+        # the chain did not collapse: recreate references the deepest source table
+        assert "src_c0.t" in rec
 
         # upstream table graph from the deepest table reaches the source table
-        g = r.table_graph(f"wh_c0_{DEPTH-1}.t{DEPTH-1}", direction="upstream")
-        assert "src_c0.t0" in {n["id"] for n in g["nodes"]}
+        g = r.table_graph(f"wh_c0_{DEPTH-1}.t", direction="upstream")
+        assert "src_c0.t" in {n["id"] for n in g["nodes"]}
 
         # the Vertica LIMIT .. OVER statement produced lineage without crashing
         assert r.get_recreate_sql("src_c0.topk.c00") is not None

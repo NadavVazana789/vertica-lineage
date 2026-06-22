@@ -26,16 +26,16 @@ def main():
 
     ddl, sql = [], []
     for k in range(N_CHAINS):
+        # every table is named 't' -> the same name reused across all 60 schemas
         schemas = [f"src_c{k}"] + [f"wh_c{k}_{j}" for j in range(1, DEPTH)]
         for j, sch in enumerate(schemas):
-            ddl.append(f"CREATE TABLE {sch}.t{j} ({coldef});")
+            ddl.append(f"CREATE TABLE {sch}.t ({coldef});")
             if j > 0:
-                prev = f"{schemas[j-1]}.t{j-1}"
-                sql.append(f"INSERT INTO {sch}.t{j} SELECT {collist} FROM {prev};")
+                sql.append(f"INSERT INTO {sch}.t SELECT {collist} FROM {schemas[j-1]}.t;")
 
     ddl.append(f"CREATE TABLE src_c0.topk ({cols[0]} INT, {cols[1]} INT);")
     sql.append(
-        f"INSERT INTO src_c0.topk SELECT {cols[0]}, {cols[1]} FROM src_c0.t0 "
+        f"INSERT INTO src_c0.topk SELECT {cols[0]}, {cols[1]} FROM src_c0.t "
         f"LIMIT 1 OVER (PARTITION BY {cols[0]} ORDER BY {cols[1]} DESC);")
 
     (root / "ddl" / "all.sql").write_text("\n".join(ddl), encoding="utf-8")
