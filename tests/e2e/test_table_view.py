@@ -48,12 +48,16 @@ def test_collapse_again_hides_staging(page, live_server):
     page.wait_for_function("window.__cy.getElementById('dw.orders_stg').length === 0")
 
 
-def test_right_click_table_recenters(page, live_server):
+def test_right_click_opens_menu_then_opens_table(page, live_server):
     _open_table(page, live_server)
-    # Right-click (cxttap) a table box opens it (recenters the view onto it).
+    # Right-click (cxttap) a table box opens a menu; choosing "Go to table" opens it.
     page.evaluate("window.__cy.getElementById('src_sales.orders_raw').emit('cxttap')")
+    page.wait_for_selector("#ctx-menu .ctx-item")
+    page.click("#ctx-menu .ctx-item:has-text('Go to table')")
     page.wait_for_function(
         "document.getElementById('view-title').innerText === 'src_sales.orders_raw'")
+    # menu dismisses after choosing
+    assert page.locator("#ctx-menu").is_hidden()
 
 
 def test_columns_are_child_nodes_with_types(page, live_server):

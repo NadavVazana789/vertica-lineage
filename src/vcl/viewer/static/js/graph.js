@@ -74,7 +74,7 @@ export function renderGraph(container, data, { label, classer, onNodeTap, onEdge
   if (data.focus) cy.getElementById(data.focus).addClass("focus");
   if (onNodeTap) cy.on("tap", "node", (ev) => onNodeTap(ev.target.data()));
   if (onEdgeTap) cy.on("tap", "edge", (ev) => onEdgeTap(ev.target.data()));
-  if (onNodeCxtTap) cy.on("cxttap", "node", (ev) => onNodeCxtTap(ev.target.data()));
+  if (onNodeCxtTap) cy.on("cxttap", "node", (ev) => onNodeCxtTap(ev.target.data(), ev));
   window.__cy = cy;
   return cy;
 }

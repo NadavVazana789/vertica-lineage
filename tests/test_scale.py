@@ -1,0 +1,84 @@
+"""Scale / stress coverage:
+  * many schemas (60+),
+  * wide tables (50+ columns) feeding wide tables down a multi-layer chain,
+  * the Vertica analytic ``LIMIT n OVER (...)`` clause.
+
+Built as 6 parallel chains of 10 layers (= 60 schemas). Table names are unique
+per layer (src_cK.t0 -> wh_cK_1.t1 -> ...); see the README note about same-named
+tables across schemas colliding in recreate CTE aliases.
+"""
+import time
+from pathlib import Path
+
+from vcl.cli import main
+from vcl.viewer.repository import ArtifactRepository
+
+N_CHAINS = 6
+DEPTH = 10           # layers per chain -> N_CHAINS * DEPTH = 60 schemas
+N_COLS = 50
+
+
+def _gen_repo(root: Path):
+    (root / "ddl").mkdir(parents=True)
+    (root / "sql").mkdir()
+    cols = [f"c{i:02d}" for i in range(N_COLS)]
+    coldef = ", ".join(f"{c} INT" for c in cols)
+    collist = ", ".join(cols)
+
+    ddl, sql = [], []
+    for k in range(N_CHAINS):
+        # layer 0 is the source (src_ prefix -> leaf); layers 1..DEPTH-1 warehouse
+        schemas = [f"src_c{k}"] + [f"wh_c{k}_{j}" for j in range(1, DEPTH)]
+        for j, sch in enumerate(schemas):
+            ddl.append(f"CREATE TABLE {sch}.t{j} ({coldef});")
+            if j > 0:
+                prev = f"{schemas[j-1]}.t{j-1}"
+                sql.append(f"INSERT INTO {sch}.t{j} SELECT {collist} FROM {prev};")
+
+    # one Vertica analytic LIMIT .. OVER, fed from a source table
+    ddl.append(f"CREATE TABLE src_c0.topk ({cols[0]} INT, {cols[1]} INT);")
+    sql.append(
+        f"INSERT INTO src_c0.topk SELECT {cols[0]}, {cols[1]} FROM src_c0.t0 "
+        f"LIMIT 1 OVER (PARTITION BY {cols[0]} ORDER BY {cols[1]} DESC);")
+
+    (root / "ddl" / "all.sql").write_text("\n".join(ddl), encoding="utf-8")
+    (root / "sql" / "build.sql").write_text("\n".join(sql), encoding="utf-8")
+
+
+def test_scale_many_schemas_wide_chains(tmp_path, capsys):
+    repo = tmp_path / "repo"
+    _gen_repo(repo)
+    out = tmp_path / "lineage.duckdb"
+
+    t0 = time.time()
+    rc = main(["build", "--repo", str(repo), "--out", str(out)])
+    dur = time.time() - t0
+    assert rc == 0
+
+    r = ArtifactRepository(str(out))
+    try:
+        report = r.build_report()
+        assert report["unresolved"] == []
+        assert report["unresolved_star"] == []
+        assert report["cycles"] == []
+
+        assert len(r.schemas()) >= N_CHAINS * DEPTH         # >= 60 schemas
+        n_tables = len(r.tables())
+
+        # deepest layer of chain 0 still inlines all the way back to its source
+        deep = f"wh_c0_{DEPTH-1}.t{DEPTH-1}.c00"
+        rec = r.get_recreate_sql(deep)
+        assert rec and "src_c0" in rec
+
+        # upstream table graph from the deepest table reaches the source table
+        g = r.table_graph(f"wh_c0_{DEPTH-1}.t{DEPTH-1}", direction="upstream")
+        assert "src_c0.t0" in {n["id"] for n in g["nodes"]}
+
+        # the Vertica LIMIT .. OVER statement produced lineage without crashing
+        assert r.get_recreate_sql("src_c0.topk.c00") is not None
+    finally:
+        r.close()
+
+    with capsys.disabled():
+        print(f"\n[scale] {N_CHAINS*DEPTH} schemas, {N_COLS}-col tables, "
+              f"{n_tables} tables built in {dur:.1f}s")

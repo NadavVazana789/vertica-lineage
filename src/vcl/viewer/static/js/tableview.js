@@ -11,6 +11,7 @@ import { api } from "./api.js";
 import { renderGraph, collapseGraph } from "./graph.js";
 import { buildCompound, typeMapFor } from "./compound.js";
 import { setSql } from "./sqlpanel.js";
+import { showMenu } from "./contextmenu.js";
 
 async function showRecreate(colId) {
   setSql("Recreate: " + colId, "");
@@ -58,8 +59,17 @@ export async function showTableGraph(tableId, direction,
         onToggleStaging(n.id);              // tap any table box with staging -> expand/collapse it
       }
     },
-    onNodeCxtTap: (n) => {
-      onRecenter(n.parent || n.id);         // right-click a table -> open it (recenter)
+    onNodeCxtTap: (n, ev) => {
+      const tid = n.parent || n.id;         // right-click a table (or its column) -> menu
+      const items = [{ label: "Go to table: " + tid, action: () => onRecenter(tid) }];
+      if (expandableTables.has(tid)) {
+        items.push({
+          label: (expanded.has(tid) ? "Collapse" : "Expand") + " staging",
+          action: () => onToggleStaging(tid),
+        });
+      }
+      const oe = ev && ev.originalEvent;
+      showMenu(oe ? oe.clientX : 120, oe ? oe.clientY : 120, items);
     },
     onEdgeTap: async (e) => {
       // Prefer the per-hop SQL; if this line spans collapsed staging there is no
