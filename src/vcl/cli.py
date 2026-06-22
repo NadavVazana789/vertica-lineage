@@ -10,6 +10,10 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--out", required=True)
     b.add_argument("--report")
     b.add_argument("--catalog")
+    s = sub.add_parser("serve", help="Serve the lineage artifact as a read-only HTTP API")
+    s.add_argument("--artifact", required=True, help="Path to the .duckdb artifact")
+    s.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1)")
+    s.add_argument("--port", type=int, default=8000, help="Bind port (default 8000)")
     return p
 
 def cmd_build(args) -> int:
@@ -46,5 +50,9 @@ def main(argv=None) -> int:
         return e.code if isinstance(e.code, int) else 1
     if args.command == "build":
         return cmd_build(args)
+    if args.command == "serve":
+        from vcl.viewer.serve import run
+        run(args.artifact, host=args.host, port=args.port)
+        return 0
     parser.print_help()
     return 0
