@@ -2,6 +2,7 @@
 import { initBrowse } from "./browse.js";
 import { showTableGraph } from "./tableview.js";
 import { showColumnGraph } from "./columnview.js";
+import { showHealth } from "./health.js";
 
 const state = { tableId: null, view: "table", direction: "both" };
 
@@ -37,6 +38,7 @@ function wireToolbar() {
     const text = document.getElementById("sql-text").textContent || "";
     if (text) navigator.clipboard.writeText(text);
   });
+  document.getElementById("health-btn").addEventListener("click", () => { showHealth(); });
 }
 
 async function main() {
