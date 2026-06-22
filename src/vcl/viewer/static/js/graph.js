@@ -8,36 +8,41 @@ function ensureDagre() {
   }
 }
 
-const STYLE = [
-  { selector: "node", style: {
-      "label": "data(label)", "font-size": 10, "color": "#fff",
-      "font-family": "ui-monospace, monospace",
-      "text-valign": "center", "text-halign": "center",
-      "text-wrap": "wrap", "text-justification": "left",
-      "background-color": "#4a7a55", "shape": "round-rectangle",
-      "width": "label", "height": "label", "padding": "6px" } },
-  { selector: "node.source", style: { "background-color": "#3366cc" } },
-  { selector: "node.staging", style: {
-      "background-color": "#cc8833", "border-width": 2, "border-color": "#aa6600" } },
-  { selector: "node.focus", style: { "border-width": 3, "border-color": "#000" } },
-  // Compound parent = a table box wrapping its column child-nodes.
-  { selector: ":parent", style: {
-      "label": "data(label)", "font-size": 12, "font-weight": "bold",
-      "color": "#33414f", "text-valign": "top", "text-halign": "center",
-      "text-margin-y": -2, "font-family": "system-ui, sans-serif",
-      "background-color": "#7f8c9b", "background-opacity": 0.10,
-      "border-width": 1, "border-color": "#b0bcc8",
-      "shape": "round-rectangle", "padding": "12px" } },
-  { selector: ":parent.source", style: { "border-color": "#3366cc", "border-width": 2 } },
-  { selector: ":parent.staging", style: {
-      "border-color": "#cc8833", "border-width": 2, "background-color": "#cc8833" } },
-  { selector: ":parent.focus", style: { "border-color": "#111", "border-width": 3 } },
-  { selector: "edge", style: {
-      "width": 1.5, "line-color": "#999", "target-arrow-color": "#999",
-      "target-arrow-shape": "triangle", "curve-style": "bezier" } },
-  { selector: "edge.swap", style: {
-      "line-color": "#cc8833", "target-arrow-color": "#cc8833", "line-style": "dashed" } },
-];
+// Built per-render so node/parent label colors follow the light/dark theme.
+function buildStyle(dark) {
+  const parentLabel = dark ? "#cdd9e5" : "#33414f";
+  const parentBorder = dark ? "#3a4a5d" : "#b0bcc8";
+  return [
+    { selector: "node", style: {
+        "label": "data(label)", "font-size": 10, "color": "#fff",
+        "font-family": "ui-monospace, monospace",
+        "text-valign": "center", "text-halign": "center",
+        "text-wrap": "wrap", "text-justification": "left",
+        "background-color": "#4a7a55", "shape": "round-rectangle",
+        "width": "label", "height": "label", "padding": "6px" } },
+    { selector: "node.source", style: { "background-color": "#3366cc" } },
+    { selector: "node.staging", style: {
+        "background-color": "#cc8833", "border-width": 2, "border-color": "#aa6600" } },
+    { selector: "node.focus", style: { "border-width": 3, "border-color": "#000" } },
+    // Compound parent = a table box wrapping its column child-nodes.
+    { selector: ":parent", style: {
+        "label": "data(label)", "font-size": 12, "font-weight": "bold",
+        "color": parentLabel, "text-valign": "top", "text-halign": "center",
+        "text-margin-y": -2, "font-family": "system-ui, sans-serif",
+        "background-color": "#7f8c9b", "background-opacity": dark ? 0.16 : 0.10,
+        "border-width": 1, "border-color": parentBorder,
+        "shape": "round-rectangle", "padding": "12px" } },
+    { selector: ":parent.source", style: { "border-color": "#3366cc", "border-width": 2 } },
+    { selector: ":parent.staging", style: {
+        "border-color": "#cc8833", "border-width": 2, "background-color": "#cc8833" } },
+    { selector: ":parent.focus", style: { "border-color": dark ? "#fff" : "#111", "border-width": 3 } },
+    { selector: "edge", style: {
+        "width": 1.5, "line-color": "#999", "target-arrow-color": "#999",
+        "target-arrow-shape": "triangle", "curve-style": "bezier" } },
+    { selector: "edge.swap", style: {
+        "line-color": "#cc8833", "target-arrow-color": "#cc8833", "line-style": "dashed" } },
+  ];
+}
 
 export function renderGraph(container, data, { label, classer, onNodeTap, onEdgeTap }) {
   if (window.__cy) { try { window.__cy.destroy(); } catch (e) {} window.__cy = null; }
@@ -61,7 +66,7 @@ export function renderGraph(container, data, { label, classer, onNodeTap, onEdge
   const cy = window.cytoscape({
     container,
     elements,
-    style: STYLE,
+    style: buildStyle(document.body.classList.contains("dark")),
     layout: { name: "dagre", rankDir: "LR", nodeSep: 30, rankSep: 70 },
   });
   if (data.focus) cy.getElementById(data.focus).addClass("focus");

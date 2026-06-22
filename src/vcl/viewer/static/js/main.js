@@ -17,12 +17,20 @@ function setTitle() {
     state.tableId ? `${state.tableId} — ${state.view} view` : "Select a table";
 }
 
+// Renders are async (they fetch). If two are kicked off close together (e.g.
+// select a table, then quickly switch views), an older one must not clobber the
+// newer graph. Each render takes a token; show* only paints if still current.
+let renderSeq = 0;
+
 async function render() {
   if (!state.tableId) return;
+  const token = ++renderSeq;
+  const isCurrent = () => token === renderSeq;
   setTitle();
   if (state.view === "table") {
     await showTableGraph(state.tableId, state.direction, {
       expanded: state.expanded,
+      isCurrent,
       onRecenter: (id) => focusTable(id),
       onToggleStaging: (id) => {
         if (state.expanded.has(id)) state.expanded.delete(id);
@@ -32,7 +40,7 @@ async function render() {
     });
   } else {
     // Column view keeps staging columns visible so per-hop SQL stays intact.
-    await showColumnGraph(state.tableId, "upstream");
+    await showColumnGraph(state.tableId, "upstream", { isCurrent });
   }
 }
 
@@ -56,6 +64,7 @@ function wireTheme() {
     const dark = !document.body.classList.contains("dark");
     localStorage.setItem("vcl-theme", dark ? "dark" : "light");
     apply(dark);
+    render(); // rebuild the graph so node/label colors follow the new theme
   });
 }
 

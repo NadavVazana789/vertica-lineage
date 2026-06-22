@@ -26,7 +26,6 @@ header h1 { font-size: 16px; margin: 0; }
 #toolbar { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid #eee; }
 #view-title { font-weight: 600; margin-right: auto; }
 #toolbar-hint { font-size: 11px; color: #888; font-style: italic; }
-/* Keep the graph canvas light in both themes so node labels stay readable. */
 #cy { flex: 1; min-height: 0; background: #fafbfc; }
 #detail { border-left: 1px solid #ddd; padding: 8px; overflow: auto; }
 
@@ -55,6 +54,7 @@ body.dark .schema-header { color: #c4d2df; }
 body.dark .schema-header:hover { background: #1b2737; }
 body.dark .schema-count { color: #6f8197; }
 body.dark #search { background: #1b2737; color: #d6e2f0; border: 1px solid #2a3a4d; }
+body.dark #cy { background: #11202e; }
 body.dark #table-name { border-bottom-color: #2a3a4d; }
 body.dark .col-name { color: #d6e2f0; }
 body.dark .col-type { color: #8aa0b6; }

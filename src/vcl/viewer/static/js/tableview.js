@@ -22,7 +22,7 @@ async function columnsFor(id) {
   return cols;
 }
 
-export async function showTableGraph(tableId, direction, { expanded, onRecenter, onToggleStaging }) {
+export async function showTableGraph(tableId, direction, { expanded, isCurrent, onRecenter, onToggleStaging }) {
   const colGraph = await api.tableColumnGraph(tableId, direction);
   const origById = {};
   for (const n of colGraph.nodes) origById[n.id] = n;
@@ -85,6 +85,7 @@ export async function showTableGraph(tableId, direction, { expanded, onRecenter,
     });
   }
 
+  if (isCurrent && !isCurrent()) return; // a newer render superseded this one
   const container = document.getElementById("cy");
   renderGraph(container, { focus: tableId, nodes, edges: collapsed.edges }, {
     label: (n) => n.label,
@@ -95,6 +96,19 @@ export async function showTableGraph(tableId, direction, { expanded, onRecenter,
         onToggleStaging(tid);       // tap the focused table to expand/collapse staging
       } else {
         onRecenter(tid);            // tap any other table to navigate to it
+      }
+    },
+    onEdgeTap: async (e) => {
+      // The line points to the column it produced — show that column's recreate SQL.
+      const colId = e.target;
+      document.getElementById("sql-title").textContent = "Recreate: " + colId;
+      try {
+        const r = await api.recreate(colId);
+        document.getElementById("sql-text").textContent =
+          r.recreate_sql || "(source/leaf column — no recreate SQL)";
+      } catch (err) {
+        document.getElementById("sql-text").textContent =
+          "Failed to load recreate SQL: " + err.message;
       }
     },
   });

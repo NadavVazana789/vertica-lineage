@@ -74,3 +74,18 @@ def test_column_lineage_edges_present(page, live_server):
     # every edge endpoint is a column id (schema.table.column = 2 dots), not a table
     assert endpoints, "expected column-level edges"
     assert all(s.count(".") >= 2 and t.count(".") >= 2 for s, t in endpoints)
+
+
+def test_edge_tap_shows_recreate_sql(page, live_server):
+    _open_table(page, live_server)
+    # Clicking a lineage line shows the recreate SQL of the column it produced.
+    page.evaluate("""() => {
+      const e = window.__cy.edges()
+        .filter(x => x.target().id() === 'dw.orders.amount')[0];
+      e.emit('tap');
+    }""")
+    page.wait_for_function(
+        "document.getElementById('sql-text').innerText.trim().length > 0")
+    sql = page.inner_text("#sql-text")
+    assert "orders_raw" in sql            # recreate traces back to the source table
+    assert page.inner_text("#sql-title").lower().startswith("recreate")
