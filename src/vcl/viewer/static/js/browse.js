@@ -7,7 +7,15 @@ export async function initBrowse({ onSelectTable }) {
 
   async function refresh() {
     const q = searchEl.value.trim();
-    const tables = await api.tables(null, q || null);
+    let tables;
+    try {
+      tables = await api.tables(null, q || null);
+    } catch (e) {
+      listEl.innerHTML =
+        `<div class="browse-error">Couldn't load tables — is the server running?` +
+        `<br><small>${e.message}</small></div>`;
+      return;
+    }
 
     const bySchema = new Map();
     for (const t of tables) {
