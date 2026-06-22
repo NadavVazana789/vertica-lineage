@@ -28,7 +28,6 @@ def test_copy_button_hidden_until_sql(page, live_server):
     page.goto(live_server)
     assert page.locator("#copy-btn").is_hidden()       # nothing to copy on load
     page.click("#table-list .table-item[data-id='dw.orders']")
-    page.click("#tab-columns")
     page.wait_for_function("window.__cy && window.__cy.nodes().length > 0")
     page.evaluate("window.__cy.getElementById('dw.orders.amount').emit('tap')")
     page.wait_for_function(
@@ -40,11 +39,11 @@ def test_back_button_navigates(page, live_server):
     page.goto(live_server)
     assert page.locator("#back-btn").is_disabled()      # no history yet
     page.click("#table-list .table-item[data-id='dw.orders']")
+    page.wait_for_function("window.__cy && window.__cy.nodes().length > 0")
+    # recenter onto the source by tapping its box -> Back returns to dw.orders
+    page.evaluate("window.__cy.getElementById('src_sales.orders_raw').emit('tap')")
     page.wait_for_function(
-        "document.getElementById('view-title').innerText.includes('dw.orders')")
-    page.click("#tab-columns")
-    page.wait_for_function(
-        "document.getElementById('view-title').innerText.includes('column view')")
+        "document.getElementById('view-title').innerText === 'src_sales.orders_raw'")
     page.click("#back-btn")
     page.wait_for_function(
-        "document.getElementById('view-title').innerText.includes('table view')")
+        "document.getElementById('view-title').innerText === 'dw.orders'")

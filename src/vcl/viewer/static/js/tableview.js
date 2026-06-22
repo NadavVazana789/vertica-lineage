@@ -1,17 +1,30 @@
 // src/vcl/viewer/static/js/tableview.js
 //
-// Table view: each table is a compound "box" containing its columns as child
-// nodes, with column -> column lineage edges. Staging tables are collapsed by
-// default. Tapping the focused table's box expands/collapses its staging;
-// tapping another table's box recenters onto it; tapping a column opens the
-// column view; clicking a line shows that column's recreate SQL.
+// The lineage view: each table is a compound "box" containing its columns as
+// child nodes, with column -> column edges. Staging tables collapse by default.
+//   - tap a column        -> its recreate SQL
+//   - tap a line          -> that hop's SQL (falls back to the produced column's
+//                            recreate SQL when the line spans collapsed staging)
+//   - tap the focused box  -> expand/collapse its staging
+//   - tap another box      -> recenter onto that table
 import { api } from "./api.js";
 import { renderGraph, collapseGraph } from "./graph.js";
 import { buildCompound, typeMapFor } from "./compound.js";
 import { setSql } from "./sqlpanel.js";
 
+async function showRecreate(colId) {
+  setSql("Recreate: " + colId, "");
+  try {
+    const r = await api.recreate(colId);
+    setSql("Recreate: " + colId,
+           r.recreate_sql || "(source/leaf column — no recreate SQL)");
+  } catch (err) {
+    setSql("Recreate: " + colId, "Failed to load recreate SQL: " + err.message);
+  }
+}
+
 export async function showTableGraph(tableId, direction,
-                                     { expanded, isCurrent, onRecenter, onToggleStaging, onOpenColumns }) {
+                                     { expanded, isCurrent, onRecenter, onToggleStaging }) {
   const colGraph = await api.tableColumnGraph(tableId, direction);
   const origById = {};
   for (const n of colGraph.nodes) origById[n.id] = n;
@@ -22,7 +35,6 @@ export async function showTableGraph(tableId, direction,
     return n ? expanded.has(n.table_id) : false;
   });
 
-  // Tables that have staging (so they can be expanded).
   const expandableTables = new Set();
   for (const realColId of collapsed.expandable) {
     const n = origById[realColId];
@@ -41,23 +53,23 @@ export async function showTableGraph(tableId, direction,
     classer: (n) => n._classes || "",
     onNodeTap: (n) => {
       if (n.parent) {
-        onOpenColumns(n.parent);    // tap a column -> column view for its table
+        showRecreate(n.id);          // tap a column -> its recreate SQL
       } else if (n.id === tableId && expandableTables.has(n.id)) {
-        onToggleStaging(n.id);      // tap the focused table box -> expand/collapse staging
+        onToggleStaging(n.id);       // tap the focused table box -> expand/collapse staging
       } else {
-        onRecenter(n.id);           // tap another table box -> navigate to it
+        onRecenter(n.id);            // tap another table box -> navigate to it
       }
     },
     onEdgeTap: async (e) => {
-      // The line points to the column it produced — show that column's recreate SQL.
-      const colId = e.target;
-      setSql("Recreate: " + colId, "");
+      // Prefer the per-hop SQL; if this line spans collapsed staging there is no
+      // single hop, so fall back to the produced column's full recreate SQL.
+      setSql(`Hop: ${e.source} → ${e.target}`, "");
       try {
-        const r = await api.recreate(colId);
-        setSql("Recreate: " + colId,
-               r.recreate_sql || "(source/leaf column — no recreate SQL)");
+        const r = await api.hop(e.source, e.target);
+        setSql(`Hop: ${e.source} → ${e.target}`,
+               r.hop_sql || "(swap edge — no per-hop SQL)");
       } catch (err) {
-        setSql("Recreate: " + colId, "Failed to load recreate SQL: " + err.message);
+        showRecreate(e.target);
       }
     },
   });

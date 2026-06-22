@@ -76,17 +76,20 @@ def test_column_lineage_edges_present(page, live_server):
     assert all(s.count(".") >= 2 and t.count(".") >= 2 for s, t in endpoints)
 
 
-def test_column_tap_opens_column_view(page, live_server):
+def test_column_tap_shows_recreate_sql(page, live_server):
     _open_table(page, live_server)
-    # Tapping a column (not the table box) switches to the column view.
+    # Tapping a column shows its recreate SQL in the detail panel.
     page.evaluate("window.__cy.getElementById('dw.orders.amount').emit('tap')")
     page.wait_for_function(
-        "document.getElementById('view-title').innerText.includes('column view')")
+        "document.getElementById('sql-text').innerText.trim().length > 0")
+    assert "orders_raw" in page.inner_text("#sql-text")
+    assert page.inner_text("#sql-title").lower().startswith("recreate")
 
 
-def test_edge_tap_shows_recreate_sql(page, live_server):
+def test_edge_tap_collapsed_falls_back_to_recreate(page, live_server):
     _open_table(page, live_server)
-    # Clicking a lineage line shows the recreate SQL of the column it produced.
+    # A collapsed line spans hidden staging, so it shows the produced column's
+    # recreate SQL (there is no single hop to show).
     page.evaluate("""() => {
       const e = window.__cy.edges()
         .filter(x => x.target().id() === 'dw.orders.amount')[0];
@@ -94,6 +97,22 @@ def test_edge_tap_shows_recreate_sql(page, live_server):
     }""")
     page.wait_for_function(
         "document.getElementById('sql-text').innerText.trim().length > 0")
-    sql = page.inner_text("#sql-text")
-    assert "orders_raw" in sql            # recreate traces back to the source table
+    assert "orders_raw" in page.inner_text("#sql-text")
     assert page.inner_text("#sql-title").lower().startswith("recreate")
+
+
+def test_edge_tap_after_expand_shows_hop_sql(page, live_server):
+    _open_table(page, live_server)
+    page.evaluate("window.__cy.getElementById('dw.orders').emit('tap')")  # expand staging
+    page.wait_for_function(
+        "window.__cy.getElementById('dw.orders_stg.amount').length === 1")
+    # tap the real single hop: source column -> staging column
+    page.evaluate("""() => {
+      const e = window.__cy.edges().filter(x =>
+        x.data('transform_kind') === 'select' &&
+        x.target().id() === 'dw.orders_stg.amount')[0];
+      e.emit('tap');
+    }""")
+    page.wait_for_function(
+        "document.getElementById('sql-text').innerText.trim().length > 0")
+    assert page.inner_text("#sql-title").lower().startswith("hop")
