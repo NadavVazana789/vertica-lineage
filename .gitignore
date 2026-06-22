@@ -8,6 +8,7 @@ dist/
 
 # Artifacts
 *.duckdb
+examples/**/build_report.json
 
 # SDD scratch
 .superpowers/
