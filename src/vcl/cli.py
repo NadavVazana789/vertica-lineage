@@ -26,7 +26,14 @@ def cmd_build(args) -> int:
     from vcl.assemble import assemble
     from vcl.artifact import write_artifact
 
-    ddl_texts = [u.sql for u in collect(str(repo)) if u.sql.strip().lower().startswith("create table")]
+    def _looks_like_ddl(sql: str) -> bool:
+        # Ignore leading line comments so a commented CREATE TABLE still counts.
+        body = "\n".join(
+            ln for ln in sql.splitlines() if not ln.lstrip().startswith("--")
+        ).strip().lower()
+        return body.startswith("create table")
+
+    ddl_texts = [u.sql for u in collect(str(repo)) if _looks_like_ddl(u.sql)]
     ddl_catalog = DdlCatalog.from_sql_texts(ddl_texts)
     if args.catalog:
         from vcl.catalog_config import load_vertica_catalog

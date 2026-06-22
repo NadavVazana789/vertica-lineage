@@ -3,8 +3,14 @@ import { initBrowse } from "./browse.js";
 import { showTableGraph } from "./tableview.js";
 import { showColumnGraph } from "./columnview.js";
 import { showHealth } from "./health.js";
+import { showTableInfo } from "./tableinfo.js";
 
-const state = { tableId: null, view: "table", direction: "both" };
+const state = {
+  tableId: null,
+  view: "table",
+  direction: "both",
+  expanded: new Set(), // real table ids whose staging is currently expanded
+};
 
 function setTitle() {
   document.getElementById("view-title").textContent =
@@ -16,19 +22,51 @@ async function render() {
   setTitle();
   if (state.view === "table") {
     await showTableGraph(state.tableId, state.direction, {
-      onRecenter: (id) => { state.tableId = id; render(); },
+      expanded: state.expanded,
+      onRecenter: (id) => focusTable(id),
+      onToggleStaging: (id) => {
+        if (state.expanded.has(id)) state.expanded.delete(id);
+        else state.expanded.add(id);
+        render();
+      },
     });
   } else {
+    // Column view keeps staging columns visible so per-hop SQL stays intact.
     await showColumnGraph(state.tableId, "upstream");
   }
 }
 
+// Change the focused table: reset staging expansion, refresh the column list,
+// then re-render the graph.
+function focusTable(id) {
+  state.tableId = id;
+  state.expanded = new Set();
+  showTableInfo(id);
+  render();
+}
+
+function wireTheme() {
+  const btn = document.getElementById("theme-btn");
+  const apply = (dark) => {
+    document.body.classList.toggle("dark", dark);
+    btn.textContent = dark ? "Light" : "Dark";
+  };
+  apply(localStorage.getItem("vcl-theme") === "dark");
+  btn.addEventListener("click", () => {
+    const dark = !document.body.classList.contains("dark");
+    localStorage.setItem("vcl-theme", dark ? "dark" : "light");
+    apply(dark);
+  });
+}
+
 function wireToolbar() {
   document.getElementById("tab-table").addEventListener("click", () => {
-    state.view = "table"; render();
+    state.view = "table";
+    render();
   });
   document.getElementById("tab-columns").addEventListener("click", () => {
-    state.view = "column"; render();
+    state.view = "column";
+    render();
   });
   document.getElementById("dir-toggle").addEventListener("change", (e) => {
     state.direction = e.target.value;
@@ -38,13 +76,19 @@ function wireToolbar() {
     const text = document.getElementById("sql-text").textContent || "";
     if (text) navigator.clipboard.writeText(text);
   });
-  document.getElementById("health-btn").addEventListener("click", () => { showHealth(); });
+  document.getElementById("health-btn").addEventListener("click", () => {
+    showHealth();
+  });
+  wireTheme();
 }
 
 async function main() {
   wireToolbar();
   await initBrowse({
-    onSelectTable: (id) => { state.tableId = id; state.view = "table"; render(); },
+    onSelectTable: (id) => {
+      state.view = "table";
+      focusTable(id);
+    },
   });
   setTitle();
 }

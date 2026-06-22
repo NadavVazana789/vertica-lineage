@@ -10,34 +10,47 @@ def _open_table(page, live_server, table_id="dw.orders"):
     page.wait_for_function("window.__cy && window.__cy.nodes().length > 0")
 
 
-def test_table_graph_renders_lineage_to_source(page, live_server):
+def test_table_graph_collapses_staging_by_default(page, live_server):
     _open_table(page, live_server)
     ids = page.evaluate("window.__cy.nodes().map(n => n.id())")
-    # dw.orders upstream reaches src through the staging swap (default direction=both)
+    # Staging is collapsed by default: the graph reads straight source -> real.
     assert "dw.orders" in ids
-    assert "dw.orders_stg" in ids        # staging node present in the graph
     assert "src_sales.orders_raw" in ids
+    assert "dw.orders_stg" not in ids
 
 
-def test_staging_node_marked(page, live_server):
+def test_expand_reveals_staging_node(page, live_server):
     _open_table(page, live_server)
+    # Tapping the focus table (built via a staging swap) expands its stg node.
+    page.evaluate("window.__cy.getElementById('dw.orders').emit('tap')")
+    page.wait_for_function("window.__cy.getElementById('dw.orders_stg').length === 1")
     is_staging = page.evaluate(
         "window.__cy.getElementById('dw.orders_stg').hasClass('staging')")
     assert is_staging is True
     label = page.evaluate("window.__cy.getElementById('dw.orders_stg').data('label')")
-    assert "stg" in label.lower()        # visible staging badge in the label
+    assert "stg" in label.lower()        # staging badge visible after expansion
 
 
-def test_swap_edge_marked(page, live_server):
+def test_swap_edge_marked_when_expanded(page, live_server):
     _open_table(page, live_server)
+    page.evaluate("window.__cy.getElementById('dw.orders').emit('tap')")
+    page.wait_for_function("window.__cy.getElementById('dw.orders_stg').length === 1")
     swap_count = page.evaluate(
         "window.__cy.edges().filter(e => e.data('transform_kind') === 'swap').length")
     assert swap_count >= 1
 
 
-def test_node_tap_recenters(page, live_server):
+def test_collapse_again_hides_staging(page, live_server):
     _open_table(page, live_server)
-    # tap the source node; the view-title should recenter onto it
+    page.evaluate("window.__cy.getElementById('dw.orders').emit('tap')")  # expand
+    page.wait_for_function("window.__cy.getElementById('dw.orders_stg').length === 1")
+    page.evaluate("window.__cy.getElementById('dw.orders').emit('tap')")  # collapse
+    page.wait_for_function("window.__cy.getElementById('dw.orders_stg').length === 0")
+
+
+def test_source_node_tap_recenters(page, live_server):
+    _open_table(page, live_server)
+    # A source node has no staging, so tapping it recenters the view onto it.
     page.evaluate("window.__cy.getElementById('src_sales.orders_raw').emit('tap')")
     page.wait_for_function(
         "document.getElementById('view-title').innerText.includes('src_sales.orders_raw')")

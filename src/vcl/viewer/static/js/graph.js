@@ -57,6 +57,46 @@ export function renderGraph(container, data, { label, classer, onNodeTap, onEdge
   return cy;
 }
 
+// Collapse staging (*_stg) nodes out of a {focus, nodes, edges} graph unless the
+// real table they swap into is "expanded". A staging node S is built then renamed
+// into a real table R via a `swap` edge (S -> R); when S is collapsed we drop it
+// and re-point every edge that touched S onto R, so the graph reads
+// source -> real-table directly. `isExpanded(realId, byId)` decides per real node.
+// Returns the rewritten graph plus `expandable` (real-node ids that HAVE staging)
+// and `swapMap` (staging id -> real id), which the table view uses to drive taps.
+export function collapseGraph(data, isExpanded) {
+  const swapMap = {};
+  for (const e of data.edges) {
+    if (e.transform_kind === "swap") swapMap[e.src] = e.dst;
+  }
+  const byId = {};
+  for (const n of data.nodes) byId[n.id] = n;
+  const expandable = new Set(Object.values(swapMap));
+
+  function shown(id) {
+    const n = byId[id];
+    if (!n || !n.is_staging) return true;
+    const real = swapMap[id];
+    if (!real) return true; // staging with no swap target — can't collapse it
+    return isExpanded(real, byId);
+  }
+  const resolve = (id) => (shown(id) ? id : swapMap[id]);
+
+  const nodes = data.nodes.filter((n) => shown(n.id));
+  const seen = new Set();
+  const edges = [];
+  for (const e of data.edges) {
+    const src = resolve(e.src);
+    const dst = resolve(e.dst);
+    if (src === dst) continue; // dropped swap edges collapse to self-loops
+    const key = `${src}__${dst}__${e.transform_kind}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    edges.push({ ...e, src, dst });
+  }
+  return { focus: data.focus, nodes, edges, expandable, swapMap };
+}
+
 export function lineageLabel(n) {
   return n.name + (n.is_staging ? "  ⟨stg⟩" : "");
 }

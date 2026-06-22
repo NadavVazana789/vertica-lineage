@@ -1,9 +1,10 @@
 /* src/vcl/viewer/static/css/styles.css */
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; color: #222; }
+body { margin: 0; font-family: system-ui, sans-serif; color: #222; background: #fff; }
 header { display: flex; align-items: center; justify-content: space-between;
          padding: 8px 16px; background: #1d2733; color: #fff; }
 header h1 { font-size: 16px; margin: 0; }
+.header-actions { display: flex; gap: 8px; }
 #layout { display: grid; grid-template-columns: 260px 1fr 360px; height: calc(100vh - 49px); }
 #sidebar { border-right: 1px solid #ddd; padding: 8px; overflow: auto; }
 #search { width: 100%; padding: 6px; margin-bottom: 8px; }
@@ -12,9 +13,32 @@ header h1 { font-size: 16px; margin: 0; }
 #content { display: flex; flex-direction: column; min-width: 0; }
 #toolbar { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid #eee; }
 #view-title { font-weight: 600; margin-right: auto; }
+#toolbar-hint { font-size: 11px; color: #888; font-style: italic; }
 #cy { flex: 1; min-height: 0; }
 #detail { border-left: 1px solid #ddd; padding: 8px; overflow: auto; }
+
+/* Selected-table column list */
+#table-info { margin-bottom: 12px; }
+#table-name { font-weight: 600; font-size: 13px; padding-bottom: 4px;
+              margin-bottom: 6px; border-bottom: 1px solid #ddd; word-break: break-all; }
+.col-row { display: flex; justify-content: space-between; gap: 12px;
+           font-family: ui-monospace, monospace; font-size: 12px; padding: 2px 0; }
+.col-name { color: #222; }
+.col-type { color: #777; white-space: nowrap; }
+
 #sql-title { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
 #sql-text, #health-panel { white-space: pre-wrap; word-break: break-word;
          background: #0f1722; color: #d6e2f0; padding: 8px; border-radius: 4px;
          font-family: ui-monospace, monospace; font-size: 12px; min-height: 40px; }
+
+/* ---- Dark mode ------------------------------------------------------- */
+body.dark { background: #0f1722; color: #d6e2f0; }
+body.dark #sidebar { border-right-color: #2a3a4d; }
+body.dark #detail { border-left-color: #2a3a4d; }
+body.dark #toolbar { border-bottom-color: #2a3a4d; }
+body.dark #toolbar-hint { color: #6f8197; }
+body.dark .table-item:hover { background: #1b2737; }
+body.dark #search { background: #1b2737; color: #d6e2f0; border: 1px solid #2a3a4d; }
+body.dark #table-name { border-bottom-color: #2a3a4d; }
+body.dark .col-name { color: #d6e2f0; }
+body.dark .col-type { color: #8aa0b6; }

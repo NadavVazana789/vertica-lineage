@@ -13,7 +13,10 @@
 <body>
   <header>
     <h1>vcl viewer</h1>
-    <button id="health-btn" type="button">Build health</button>
+    <div class="header-actions">
+      <button id="theme-btn" type="button">Dark</button>
+      <button id="health-btn" type="button">Build health</button>
+    </div>
   </header>
   <div id="layout">
     <aside id="sidebar">
@@ -30,10 +33,15 @@
           <option value="upstream">upstream</option>
           <option value="downstream">downstream</option>
         </select>
+        <span id="toolbar-hint">tip: click a table node to expand its staging</span>
       </div>
       <div id="cy"></div>
     </main>
     <aside id="detail">
+      <div id="table-info">
+        <div id="table-name"></div>
+        <div id="col-list"></div>
+      </div>
       <div id="sql-title"></div>
       <pre id="sql-text"></pre>
       <button id="copy-btn" type="button">Copy</button>
