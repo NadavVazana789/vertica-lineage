@@ -34,3 +34,16 @@ def test_build_end_to_end_ddl_only(tmp_path):
 def test_build_missing_repo_returns_2(tmp_path):
     rc = main(["build", "--repo", str(tmp_path / "nope"), "--out", str(tmp_path / "a.duckdb")])
     assert rc == 2
+
+def test_build_uses_catalog_snapshot_types(tmp_path):
+    art = tmp_path / "art.duckdb"
+    snap = Path(__file__).parent / "fixtures" / "catalog_min.snapshot.json"
+    rc = main(["build", "--repo", str(FIX), "--out", str(art),
+               "--catalog", str(snap)])
+    assert rc == 0
+    con = duckdb.connect(str(art), read_only=True)
+    # The snapshot declares order_id as BIGINT; the DDL fallback says INT.
+    # Snapshot is primary, so BIGINT must win.
+    dt = con.execute(
+        "SELECT data_type FROM columns WHERE id='dw.orders.order_id'").fetchone()
+    assert dt and dt[0] == "BIGINT"

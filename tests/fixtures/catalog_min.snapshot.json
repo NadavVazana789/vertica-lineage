@@ -1,0 +1,19 @@
+{
+  "catalog_snapshot": {
+    "version": 1,
+    "tables": {
+      "src_sales.orders_raw": [
+        {"name": "order_id", "data_type": "BIGINT", "ordinal": 1},
+        {"name": "amount", "data_type": "INT", "ordinal": 2}
+      ],
+      "dw.orders": [
+        {"name": "order_id", "data_type": "BIGINT", "ordinal": 1},
+        {"name": "amount", "data_type": "INT", "ordinal": 2}
+      ],
+      "dw.orders_stg": [
+        {"name": "order_id", "data_type": "BIGINT", "ordinal": 1},
+        {"name": "amount", "data_type": "INT", "ordinal": 2}
+      ]
+    }
+  }
+}

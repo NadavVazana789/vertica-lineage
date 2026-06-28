@@ -36,8 +36,8 @@ def cmd_build(args) -> int:
     ddl_texts = [u.sql for u in collect(str(repo)) if _looks_like_ddl(u.sql)]
     ddl_catalog = DdlCatalog.from_sql_texts(ddl_texts)
     if args.catalog:
-        from vcl.catalog_config import load_vertica_catalog
-        resolver = SchemaResolver(primary=load_vertica_catalog(args.catalog), fallback=ddl_catalog)
+        from vcl.catalog_config import load_catalog
+        resolver = SchemaResolver(primary=load_catalog(args.catalog), fallback=ddl_catalog)
     else:
         resolver = SchemaResolver(primary=ddl_catalog, fallback=None)
 
