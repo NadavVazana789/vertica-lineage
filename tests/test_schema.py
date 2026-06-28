@@ -14,3 +14,20 @@ def test_ddl_catalog_parses_create_table():
     cols = cat.columns("src_s", "raw")
     assert [c.name for c in cols] == ["a", "b"]
     assert cols[0].ordinal == 1
+
+def test_snapshot_catalog_from_obj_resolves_columns():
+    from vcl.schema import SnapshotCatalog
+    obj = {"catalog_snapshot": {"version": 1, "tables": {
+        "dw.orders": [
+            {"name": "order_id", "data_type": "BIGINT", "ordinal": 1},
+            {"name": "amount", "data_type": "INT", "ordinal": 2},
+        ],
+    }}}
+    cat = SnapshotCatalog.from_obj(obj)
+    cols = cat.columns("dw", "orders")
+    assert [c.name for c in cols] == ["order_id", "amount"]
+    assert cols[0].data_type == "BIGINT"
+    assert cols[0].ordinal == 1
+    assert cat.columns("dw", "missing") is None
+    # keyed via table_id (case-insensitive)
+    assert cat.columns("DW", "Orders") is not None

@@ -46,6 +46,28 @@ class DdlCatalog:
     def columns(self, schema: str, name: str):
         return self._data.get(table_id(schema, name))
 
+class SnapshotCatalog:
+    """Offline catalog from a JSON snapshot. Same reader interface as
+    FakeCatalog/VerticaCatalog; used by tests and offline builds."""
+    def __init__(self, data: dict):
+        self._data = data  # keyed by table_id(schema, name)
+
+    @classmethod
+    def from_obj(cls, obj: dict) -> "SnapshotCatalog":
+        tables = obj["catalog_snapshot"].get("tables", {})
+        data: dict = {}
+        for key, cols in tables.items():
+            schema, name = key.split(".", 1)
+            data[table_id(schema, name)] = [
+                ColumnDef(name=c["name"], data_type=c["data_type"],
+                          ordinal=int(c["ordinal"]))
+                for c in cols
+            ]
+        return cls(data)
+
+    def columns(self, schema: str, name: str):
+        return self._data.get(table_id(schema, name))
+
 class VerticaCatalog:
     """Read-only catalog reader over a dbadmin connection. Only SELECT is allowed."""
     def __init__(self, connect):
