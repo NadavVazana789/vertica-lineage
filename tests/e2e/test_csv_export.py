@@ -71,3 +71,61 @@ def test_downstream_rows_list_selected_columns_through_staging(page, live_server
     # Consumer dw.orders is reached through staging; columns are the SELECTED
     # (src_sales.orders_raw) table's columns, and staging is not a row.
     assert rows == [['dw', 'orders', 'amount, order_id']]
+
+
+def _open_table(page, live_server, table_id="dw.orders"):
+    page.goto(live_server)
+    page.click(f"#table-list .table-item[data-id='{table_id}']")
+    page.wait_for_function("window.__cy && window.__cy.nodes().length > 0")
+
+
+def test_button_disabled_until_table_selected(page, live_server):
+    page.goto(live_server)
+    assert page.locator("#csv-btn").is_disabled()
+    page.click("#table-list .table-item[data-id='dw.orders']")
+    page.wait_for_function("window.__cy && window.__cy.nodes().length > 0")
+    assert page.locator("#csv-btn").is_enabled()
+
+
+def test_upstream_download_lists_sources_excluding_staging(page, live_server):
+    _open_table(page, live_server, "dw.orders")
+    page.select_option("#dir-toggle", "upstream")
+    with page.expect_download() as dl_info:
+        page.click("#csv-btn")
+    download = dl_info.value
+    assert download.suggested_filename == "dw.orders_sources.csv"
+    lines = Path(download.path()).read_text().strip().splitlines()
+    assert lines[0] == "schema,table,columns_used"
+    assert any(ln.startswith("src_sales,orders_raw,") for ln in lines)
+    assert not any("orders_stg" in ln for ln in lines)        # staging excluded
+    assert not any(ln.startswith("dw,orders,") for ln in lines)  # focus excluded
+
+
+def test_downstream_download_lists_selected_columns(page, live_server):
+    _open_table(page, live_server, "src_sales.orders_raw")
+    page.select_option("#dir-toggle", "downstream")
+    with page.expect_download() as dl_info:
+        page.click("#csv-btn")
+    download = dl_info.value
+    assert download.suggested_filename == "src_sales.orders_raw_consumers.csv"
+    lines = Path(download.path()).read_text().strip().splitlines()
+    assert lines[0] == "schema,table,columns_used"
+    consumer = [ln for ln in lines if ln.startswith("dw,orders,")]
+    assert consumer, "expected dw.orders as a consumer"
+    assert "order_id" in consumer[0] and "amount" in consumer[0]
+    assert not any("orders_stg" in ln for ln in lines)
+
+
+def test_both_produces_two_files(page, live_server):
+    _open_table(page, live_server, "src_sales.orders_raw")
+    page.select_option("#dir-toggle", "both")
+    downloads = []
+    page.on("download", lambda d: downloads.append(d))
+    page.click("#csv-btn")
+    for _ in range(50):
+        if len(downloads) >= 2:
+            break
+        page.wait_for_timeout(100)
+    names = sorted(d.suggested_filename for d in downloads)
+    assert names == ["src_sales.orders_raw_consumers.csv",
+                     "src_sales.orders_raw_sources.csv"]

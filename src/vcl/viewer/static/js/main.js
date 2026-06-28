@@ -4,6 +4,9 @@ import { showTableGraph } from "./tableview.js";
 import { showHealth } from "./health.js";
 import { showTableInfo } from "./tableinfo.js";
 import { clearSql } from "./sqlpanel.js";
+import { api } from "./api.js";
+import { upstreamRows, downstreamRows } from "./csvexport.js";
+import { toCsv, downloadCsv } from "./csv.js";
 
 const state = {
   tableId: null,
@@ -55,6 +58,7 @@ async function render() {
 function focusTable(id) {
   pushHistory();
   state.tableId = id;
+  document.getElementById("csv-btn").disabled = false;
   state.expanded = new Set();
   clearSql();
   showTableInfo(id);
@@ -65,11 +69,26 @@ function goBack() {
   const prev = history.pop();
   if (!prev) return;
   state.tableId = prev.tableId;
+  document.getElementById("csv-btn").disabled = false;
   state.expanded = prev.expanded;
   clearSql();
   showTableInfo(state.tableId);
   render();
   updateBackBtn();
+}
+
+async function downloadSources() {
+  if (!state.tableId) return;
+  const dirs = state.direction === "both" ? ["upstream", "downstream"] : [state.direction];
+  for (const dir of dirs) {
+    const g = await api.tableColumnGraph(state.tableId, dir);
+    const rows = dir === "upstream"
+      ? upstreamRows(g, state.tableId)
+      : downstreamRows(g, state.tableId);
+    const csv = toCsv(["schema", "table", "columns_used"], rows);
+    const suffix = dir === "upstream" ? "_sources.csv" : "_consumers.csv";
+    downloadCsv(state.tableId + suffix, csv);
+  }
 }
 
 function wireTheme() {
@@ -89,6 +108,7 @@ function wireTheme() {
 
 function wireToolbar() {
   document.getElementById("back-btn").addEventListener("click", goBack);
+  document.getElementById("csv-btn").addEventListener("click", downloadSources);
   document.getElementById("dir-toggle").addEventListener("change", (e) => {
     state.direction = e.target.value;
     render();
