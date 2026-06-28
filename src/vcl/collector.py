@@ -2,6 +2,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 from vcl.model import Origin
 
 @dataclass
@@ -9,6 +10,7 @@ class RawSqlUnit:
     sql: str
     origin: Origin
     seq: int
+    unresolved_reason: Optional[str] = None
 
 def _split_statements(sql: str):
     # naive ';' split is fine for the org's statement-per-line ETL style

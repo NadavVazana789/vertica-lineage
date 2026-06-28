@@ -23,3 +23,17 @@ def test_unparseable_is_unresolved():
     assert p.statement.parse_status == "unresolved"
     assert p.expression is None
     assert p.statement.error
+
+def test_parse_unit_short_circuits_on_unresolved_reason():
+    from vcl.collector import RawSqlUnit
+    from vcl.model import Origin
+    from vcl.sql.parse import parse_unit
+    unit = RawSqlUnit(sql="INSERT INTO {{params.x}} SELECT 1",
+                      origin=Origin(file="sql/a.sql", dag_id="d", task_id="t"),
+                      seq=0,
+                      unresolved_reason="unresolved param(s) {{params.x}} (file=sql/a.sql, dag=d, task=t)")
+    p = parse_unit(unit)
+    assert p.expression is None
+    assert p.statement.parse_status == "unresolved"
+    assert p.statement.error == unit.unresolved_reason
+    assert p.statement.kind == "plumbing"

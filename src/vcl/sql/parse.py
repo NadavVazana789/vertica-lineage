@@ -36,6 +36,11 @@ def _classify(e: exp.Expression) -> str:
 
 def parse_unit(unit: RawSqlUnit) -> ParsedStatement:
     sid = statement_id(unit)
+    if unit.unresolved_reason:
+        st = Statement(id=sid, origin=unit.origin, raw_sql=unit.sql,
+                       kind="plumbing", parse_status="unresolved",
+                       error=unit.unresolved_reason)
+        return ParsedStatement(statement=st, expression=None)
     try:
         e = sqlglot.parse_one(unit.sql, read=DIALECT)
     except Exception as ex:  # noqa: BLE001 — fail loud, never guess
