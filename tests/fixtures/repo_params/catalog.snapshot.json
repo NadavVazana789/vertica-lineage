@@ -1,0 +1,23 @@
+{
+  "catalog_snapshot": {
+    "version": 1,
+    "tables": {
+      "src_x.raw": [
+        {"name": "id", "data_type": "INT", "ordinal": 1},
+        {"name": "ts", "data_type": "TIMESTAMP", "ordinal": 2}
+      ],
+      "src_y.raw": [
+        {"name": "id", "data_type": "INT", "ordinal": 1},
+        {"name": "ts", "data_type": "TIMESTAMP", "ordinal": 2}
+      ],
+      "dw.a": [
+        {"name": "id", "data_type": "INT", "ordinal": 1},
+        {"name": "ts", "data_type": "TIMESTAMP", "ordinal": 2}
+      ],
+      "dw.b": [
+        {"name": "id", "data_type": "INT", "ordinal": 1},
+        {"name": "ts", "data_type": "TIMESTAMP", "ordinal": 2}
+      ]
+    }
+  }
+}
