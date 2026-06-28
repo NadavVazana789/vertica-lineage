@@ -49,14 +49,7 @@ def _emit(text: str, params: dict, origin: Origin, out: list, counter: list):
         counter[0] += 1
 
 
-def _collect_sql_file(path: Path, repo_root: Path, out: list, counter: list):
-    rel = str(path.relative_to(repo_root))
-    for stmt in _split_statements(path.read_text(encoding="utf-8")):
-        out.append(RawSqlUnit(sql=stmt, origin=Origin(file=rel), seq=counter[0]))
-        counter[0] += 1
-
-
-def _collect_dag_file(path: Path, repo_root: Path, out: list, counter: list, referenced: set):
+def _collect_dag_file(path: Path, repo_root: Path, out: list, counter: list):
     rel = str(path.relative_to(repo_root))
     tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
@@ -71,7 +64,6 @@ def _collect_dag_file(path: Path, repo_root: Path, out: list, counter: list, ref
         task_id = _literal_str(kwargs.get("task_id"))
         params = _literal_params(kwargs.get("params"))
         if sql_val.endswith(".sql"):
-            referenced.add(sql_val.replace("\\", "/"))
             origin = Origin(file=sql_val, dag_id=dag_id, task_id=task_id)
             sql_path = repo_root / sql_val
             if not sql_path.is_file():
@@ -90,14 +82,6 @@ def collect(repo_root: str) -> list[RawSqlUnit]:
     root = Path(repo_root)
     out: list = []
     counter = [0]
-    referenced: set = set()
-    # DAGs first, so we know which .sql files an operator runs.
     for path in sorted(root.rglob("*.py")):
-        _collect_dag_file(path, root, out, counter, referenced)
-    # Standalone .sql NOT run by an operator (retained until the Task 4 cutover).
-    for path in sorted(root.rglob("*.sql")):
-        rel = str(path.relative_to(root)).replace("\\", "/")
-        if rel in referenced:
-            continue
-        _collect_sql_file(path, root, out, counter)
+        _collect_dag_file(path, root, out, counter)
     return out

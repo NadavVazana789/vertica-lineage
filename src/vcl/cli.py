@@ -21,26 +21,13 @@ def cmd_build(args) -> int:
     if not repo.is_dir():
         print(f"error: repo not found: {repo}", file=sys.stderr)
         return 2
-    from vcl.collector import collect
-    from vcl.schema import DdlCatalog, SchemaResolver
     from vcl.assemble import assemble
     from vcl.artifact import write_artifact
+    from vcl.catalog_config import load_catalog
+    from vcl.schema import SchemaResolver
 
-    def _looks_like_ddl(sql: str) -> bool:
-        # Ignore leading line comments so a commented CREATE TABLE still counts.
-        body = "\n".join(
-            ln for ln in sql.splitlines() if not ln.lstrip().startswith("--")
-        ).strip().lower()
-        return body.startswith("create table")
-
-    ddl_texts = [u.sql for u in collect(str(repo)) if _looks_like_ddl(u.sql)]
-    ddl_catalog = DdlCatalog.from_sql_texts(ddl_texts)
-    if args.catalog:
-        from vcl.catalog_config import load_catalog
-        resolver = SchemaResolver(primary=load_catalog(args.catalog), fallback=ddl_catalog)
-    else:
-        resolver = SchemaResolver(primary=ddl_catalog, fallback=None)
-
+    catalog = load_catalog(args.catalog) if args.catalog else None
+    resolver = SchemaResolver(primary=catalog, fallback=None)
     graph, report = assemble(str(repo), resolver)
     report.timestamp = datetime.now(timezone.utc).isoformat()
     write_artifact(graph, report, args.out)

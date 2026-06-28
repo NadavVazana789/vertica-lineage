@@ -5,17 +5,19 @@ FIX = Path(__file__).parent / "fixtures" / "repo_min"
 PARAMS_FIX = Path(__file__).parent / "fixtures" / "repo_params"
 
 
-def test_collects_sql_files_and_dag_inline_sql():
+def test_collects_operator_sql_and_inline_dag_sql():
     units = collect(str(FIX))
     sqls = [u.sql.strip().lower() for u in units]
-    # from sql/build_orders.sql (two statements split on ;)
+    # from sql/build_orders.sql via the build_orders operator
     assert any(s.startswith("insert into dw.orders_stg") for s in sqls)
     assert any(s.startswith("alter table dw.orders") for s in sqls)
-    # from the DAG's SQLExecuteQueryOperator(sql=...)
+    # from the inline build_report operator
     assert any(s.startswith("insert into dw.report_stg") for s in sqls)
-    # origins are populated
+    # operator-run .sql carries the file path origin
     assert any(u.origin.file and u.origin.file.endswith("build_orders.sql") for u in units)
     assert any(u.origin.dag_id == "build_report" for u in units)
+    # standalone .sql is no longer collected on its own (no file-only origins)
+    assert all(u.origin.dag_id is not None for u in units)
 
 
 def test_two_operators_one_file_render_to_two_sqls():

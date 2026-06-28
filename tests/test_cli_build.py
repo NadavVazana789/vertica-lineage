@@ -13,7 +13,9 @@ FIX = Path(__file__).parent / "fixtures" / "repo_min"
 def test_build_end_to_end_ddl_only(tmp_path):
     art = tmp_path / "art.duckdb"
     rep = tmp_path / "report.json"
-    rc = main(["build", "--repo", str(FIX), "--out", str(art), "--report", str(rep)])
+    snap = FIX / "catalog.snapshot.json"
+    rc = main(["build", "--repo", str(FIX), "--out", str(art), "--report", str(rep),
+               "--catalog", str(snap)])
     assert rc == 0
     con = duckdb.connect(str(art), read_only=True)
     # stg preserved + swap edge present
