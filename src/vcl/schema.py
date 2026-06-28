@@ -57,6 +57,9 @@ class SnapshotCatalog:
         tables = obj["catalog_snapshot"].get("tables", {})
         data: dict = {}
         for key, cols in tables.items():
+            if "." not in key:
+                raise ValueError(
+                    f"snapshot table key must be 'schema.name', got {key!r}")
             schema, name = key.split(".", 1)
             data[table_id(schema, name)] = [
                 ColumnDef(name=c["name"], data_type=c["data_type"],
