@@ -39,8 +39,10 @@ Common rules for both directions:
 
 - Rows ordered by `schema`, then `table`.
 - The focus (selected) table is never a row.
-- Staging tables (`*_stg`) are included; reach is **transitive** (all ancestors /
-  all descendants, through staging hops).
+- Staging tables (`*_stg`, node `is_staging === true`) are **never a row**, but
+  reach still passes **through** them: the walk is transitive, so a non-staging
+  ancestor/descendant sitting behind a staging hop still appears as a row with its
+  real columns. Only the staging table itself is omitted.
 - `columns_used` is the sorted, de-duplicated set of column names for that row,
   joined by `, ` into a single CSV field.
 
@@ -57,8 +59,10 @@ edges among them. By construction every node whose `table_id !== focus` is an
 ancestor that feeds the selected table.
 
 1. Drop nodes whose `table_id === focus`.
-2. Group remaining nodes by `table_id`; collect their `name`s.
-3. Emit one row per group.
+2. Drop nodes whose `is_staging === true` (staging is never a row; its non-staging
+   ancestors are already separate nodes in the transitive graph).
+3. Group remaining nodes by `table_id`; collect their `name`s.
+4. Emit one row per group.
 
 ### Downstream — reachability
 
@@ -70,13 +74,15 @@ wrong — reachability is required.
 1. Build a forward adjacency map `src_column_id -> [dst_column_id, ...]` from the
    edges.
 2. For each focus-table column `f` (a node whose `table_id === focus`), BFS
-   forward. Every reached column node `d` belongs to some table `Y`; if
-   `Y !== focus`, record `Y -> f.name`.
+   forward over **all** edges (traversal passes through staging nodes). Every
+   reached column node `d` belongs to some table `Y`; record `Y -> f.name` only
+   when `Y !== focus` **and** `d.is_staging === false`. Staging nodes are still
+   traversed so consumers behind them are reached — they are just not recorded.
 3. Group the recorded pairs by `Y`; collect the focus column names.
 4. Emit one row per consumer table `Y`.
 
-This correctly attributes the selected table's columns to transitive consumers
-reached through collapsed staging.
+This attributes the selected table's columns to transitive consumers reached
+through staging, without listing the staging tables themselves.
 
 ## Frontend changes
 
@@ -121,12 +127,14 @@ artifact with a known multi-hop chain including a staging table and at least one
 column name containing a comma or quote (to exercise escaping).
 
 - **upstream**: select a table, set dropdown to upstream, click button, capture
-  the download; assert the source tables, their `columns_used`, transitive
-  inclusion of a staging ancestor, exclusion of the focus table, and correct
-  escaping of the comma/quote name.
+  the download; assert the source tables and their `columns_used`, that the
+  non-staging grandparent **behind** a staging hop appears while the staging table
+  itself does **not**, exclusion of the focus table, and correct escaping of the
+  comma/quote name.
 - **downstream**: set dropdown to downstream, click; assert the consumer tables
-  and that `columns_used` lists the **selected** table's columns, including a
-  transitive consumer reached through staging.
+  and that `columns_used` lists the **selected** table's columns, that a consumer
+  reached **through** a staging table is included while the staging table itself
+  is absent.
 - **both**: set dropdown to both, click; assert two files are produced and each
   is correct.
 - **button state**: disabled before any table is selected, enabled after.
