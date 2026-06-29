@@ -177,3 +177,24 @@ PHASE2: list[Case] = [
 ]
 
 CASES += PHASE2
+
+# --- Phase 3a: analytic LIMIT lineage + TIMESERIES ---
+_TS = {("src_s", "events"): [("id", "INT", 1), ("val", "FLOAT", 2), ("ts", "TIMESTAMP", 3)]}
+PHASE3A: list[Case] = [
+    Case(id="limit_over_partition_not_projected",
+         sql="INSERT INTO dw.top SELECT id FROM src_s.events "
+             "LIMIT 1 OVER (PARTITION BY id ORDER BY ts DESC)",
+         schema=_TS, expected_columns=("id",),
+         expected_edges=frozenset({("src_s.events.id", "dw.top.id")})),
+]
+CASES += PHASE3A
+
+PHASE3A.append(
+    Case(id="timeseries_gapfill",
+         sql="INSERT INTO dw.ts SELECT slice_time AS st, TS_FIRST_VALUE(val) AS fv "
+             "FROM src_s.events TIMESERIES slice_time AS '1 hour' OVER (PARTITION BY id ORDER BY ts)",
+         schema=_TS, expected_columns=("st", "fv"),
+         expected_edges=frozenset({("src_s.events.ts", "dw.ts.st"),
+                                   ("src_s.events.val", "dw.ts.fv")}),
+         roundtrip="sql"))
+CASES.append(PHASE3A[-1])

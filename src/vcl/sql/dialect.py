@@ -21,6 +21,30 @@ returns ``this`` unchanged and leaves the ``(`` unconsumed → ParseError. So we
 consume ``OVER`` — we only peek at it, then hand a throw-away ``this`` to ``_parse_window``
 and let it consume ``OVER`` plus the parenthesised window spec (PARTITION BY / ORDER BY).
 The throw-away ``this`` is dropped at generation time so only ``OVER (...)`` is rendered.
+
+How the TIMESERIES clause works (sqlglot 25.24.0)
+-------------------------------------------------
+Vertica supports gap-filling / interpolation via:
+
+    SELECT ... FROM t TIMESERIES <slice> AS '<interval>' OVER ( [PARTITION BY ...] ORDER BY <time> )
+
+It sits between WHERE and GROUP BY. Two distinct probing findings shaped the hook:
+
+1. ``TIMESERIES`` is NOT a sqlglot keyword — it tokenizes as a plain ``VAR``. The Postgres
+   parser therefore consumes it as the *table alias* of the FROM table (``FROM t TIMESERIES``
+   parses as ``t AS TIMESERIES``) and then chokes on the slice name. We block that by
+   overriding ``_parse_table_alias`` to refuse a ``VAR`` whose text is ``TIMESERIES``.
+
+2. With the alias no longer eaten, ``_parse_query_modifiers`` runs its modifier loop, breaks
+   at the (now un-consumed) ``TIMESERIES`` VAR (it is not in ``QUERY_MODIFIER_PARSERS``), and
+   returns. We override ``_parse_query_modifiers`` to, after super() returns, detect the
+   ``TIMESERIES`` VAR, parse the clause into a custom ``TimeSeries`` node attached under the
+   ``timeseries`` arg of the Select, then call super() once more so any trailing GROUP BY /
+   HAVING / ORDER BY / LIMIT modifiers are still consumed.
+
+The OVER window reuses the very same _parse_window gotcha as AnalyticLimit above (do NOT
+pre-consume OVER; hand it a throw-away sentinel ``this`` dropped at generation). The generator
+emits the clause between WHERE and GROUP BY by overriding ``query_modifiers``.
 """
 from __future__ import annotations
 
@@ -45,8 +69,61 @@ class AnalyticLimit(exp.Expression):
     arg_types = {"this": True, "window": True}
 
 
+# Keyword (case-insensitive) that introduces the TIMESERIES clause; it tokenizes as a VAR.
+_TIMESERIES_KW = "TIMESERIES"
+
+
+class TimeSeries(exp.Expression):
+    """Vertica ``TIMESERIES <alias> AS '<interval>' OVER (PARTITION BY ... ORDER BY <time>)``.
+
+    arg_types:
+      alias    -- the slice-time output identifier (e.g. ``slice_time``)
+      interval -- the gap-fill interval string literal (e.g. ``'1 hour'``)
+      window   -- the ``exp.Window`` carrying partition_by / order (the ORDER BY holds the
+                  time expression that the slice column is derived from)
+    """
+
+    arg_types = {"alias": True, "interval": True, "window": True}
+
+
 class Vertica(Postgres):
     class Parser(Postgres.Parser):
+        def _parse_table_alias(self, alias_tokens=None):
+            # TIMESERIES tokenizes as a VAR and would otherwise be swallowed as the FROM
+            # table's alias. Refuse it here so the query-modifier hook can claim the clause.
+            if (
+                self._curr is not None
+                and self._curr.token_type == TokenType.VAR
+                and self._curr.text.upper() == _TIMESERIES_KW
+            ):
+                return None
+            return super()._parse_table_alias(alias_tokens)
+
+        def _parse_timeseries(self) -> "TimeSeries":
+            # Cursor is on the TIMESERIES VAR token.
+            self._advance()  # consume TIMESERIES
+            alias = self._parse_id_var()
+            self._match(TokenType.ALIAS)  # AS
+            interval = self._parse_string()
+            # Same OVER-consumption gotcha as AnalyticLimit: do NOT consume OVER ourselves.
+            window = self._parse_window(exp.Anonymous(this=_WINDOW_SENTINEL))
+            return self.expression(
+                TimeSeries, alias=alias, interval=interval, window=window
+            )
+
+        def _parse_query_modifiers(self, this):
+            this = super()._parse_query_modifiers(this)
+            if (
+                isinstance(this, exp.Select)
+                and self._curr is not None
+                and self._curr.token_type == TokenType.VAR
+                and self._curr.text.upper() == _TIMESERIES_KW
+            ):
+                this.set("timeseries", self._parse_timeseries())
+                # Resume modifier parsing for any trailing GROUP BY / HAVING / ORDER BY / LIMIT.
+                this = super()._parse_query_modifiers(this)
+            return this
+
         def _parse_limit(self, this=None, top=False, skip_limit_token=False):
             limit = super()._parse_limit(
                 this=this, top=top, skip_limit_token=skip_limit_token
@@ -82,6 +159,33 @@ class Vertica(Postgres):
             window_expr.set("this", None)
             window = self.sql(window_expr).strip()  # -> "OVER (PARTITION BY ...)"
             return f"{self.seg(count)} {window}"
+
+        def timeseries_sql(self, expression: TimeSeries) -> str:
+            alias = self.sql(expression, "alias")
+            interval = self.sql(expression, "interval")
+            # Render the window without its sentinel ``this`` so only OVER (...) shows.
+            window_expr = expression.args["window"].copy()
+            window_expr.set("this", None)
+            window = self.sql(window_expr).strip()  # -> "OVER (PARTITION BY ...)"
+            return self.seg(f"TIMESERIES {alias} AS {interval} {window}")
+
+        def query_modifiers(self, expression: exp.Expression, *sqls: str) -> str:
+            # Inject the TIMESERIES clause between WHERE and GROUP BY. We delegate to the
+            # base implementation for everything else, then splice the rendered clause in
+            # right before GROUP BY (or before HAVING/ORDER/LIMIT if no GROUP BY) — falling
+            # back to appending after WHERE when none of those are present.
+            base = super().query_modifiers(expression, *sqls)
+            ts = expression.args.get("timeseries")
+            if not ts:
+                return base
+            clause = self.sql(expression, "timeseries")
+            if not clause:
+                return base
+            for anchor in (" GROUP BY", " HAVING", " ORDER BY", " LIMIT", " OFFSET"):
+                idx = base.find(anchor)
+                if idx != -1:
+                    return base[:idx] + clause + base[idx:]
+            return base + clause
 
 
 Vertica  # noqa: B018  — referenced so the import registers the dialect
