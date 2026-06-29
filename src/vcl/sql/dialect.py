@@ -181,25 +181,59 @@ class Vertica(Postgres):
             return self.expression(exp.Alias, this=predicate, alias=name)
 
         def _parse_match_pattern(self) -> exp.Alias:
-            # <pattern name> AS ( <regex of event names> ), e.g. ``P AS (start mid)``.
-            # The regex body is not ordinary SQL (juxtaposed event names + regex operators),
-            # so capture it verbatim into a Var and re-emit it unchanged.
+            # <pattern name> AS ( <regex of event names> ), e.g. ``P AS (start mid+ fin*)``.
+            # The regex body is not ordinary SQL: event names are juxtaposed and combined
+            # with regex quantifiers/operators (``*`` ``+`` ``?`` ``|`` and nested groups).
+            # A naive token space-join would render ``(start mid+ fin*)`` as
+            # ``(start mid + fin *)`` — re-parse-stable but NOT valid Vertica. So we capture
+            # the body VERBATIM by slicing the original SQL between the opening and matching
+            # closing paren, preserving the author's exact spelling.
             name = self._parse_id_var()
             self._match(TokenType.ALIAS)  # AS
             self._match_l_paren()
-            parts: list[str] = []
+            l_paren = self._prev  # the just-consumed '(' token
             depth = 1
+            r_paren = None
+            start_index = self._index
             while self._curr is not None and depth > 0:
                 if self._curr.token_type == TokenType.L_PAREN:
                     depth += 1
                 elif self._curr.token_type == TokenType.R_PAREN:
                     depth -= 1
                     if depth == 0:
+                        r_paren = self._curr
                         break
-                parts.append(self._curr.text)
                 self._advance()
+            body = None
+            # Preferred: verbatim slice of the raw SQL the parser still holds (``self.sql``).
+            # Token ``.start``/``.end`` are character offsets into that exact string.
+            if (
+                getattr(self, "sql", "")
+                and l_paren is not None
+                and l_paren.end is not None
+                and r_paren is not None
+                and r_paren.start is not None
+            ):
+                body = self.sql[l_paren.end + 1 : r_paren.start].strip()
+            # Fallback (no raw SQL available): token-join that does NOT space-pad regex
+            # quantifier/operator tokens, so the result is still valid Vertica.
+            if not body:
+                tokens = self._tokens[start_index : self._index]
+                no_space_before = {
+                    TokenType.STAR, TokenType.PLUS, TokenType.PLACEHOLDER,
+                    TokenType.R_PAREN,
+                }
+                pieces: list[str] = []
+                for tok in tokens:
+                    if pieces and tok.token_type in no_space_before:
+                        pieces[-1] = pieces[-1] + tok.text
+                    elif pieces and pieces[-1].endswith("("):
+                        pieces[-1] = pieces[-1] + tok.text
+                    else:
+                        pieces.append(tok.text)
+                body = " ".join(pieces)
             self._match_r_paren()
-            return self.expression(exp.Alias, this=exp.var(" ".join(parts)), alias=name)
+            return self.expression(exp.Alias, this=exp.var(body), alias=name)
 
         def _parse_query_modifiers(self, this):
             this = super()._parse_query_modifiers(this)

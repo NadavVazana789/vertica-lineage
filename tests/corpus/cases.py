@@ -226,6 +226,18 @@ PHASE3B: list[Case] = [
          schema=_EV, expected_columns=("uid", "ev"),
          expected_edges=frozenset({("src_s.clicks.uid", "dw.m.uid")}),
          roundtrip="sql"),
+    # Quantified PATTERN regex (mid+ fin*). The pattern body must round-trip to VALID
+    # Vertica: a naive token space-join renders the quantifiers as "mid + fin *", which
+    # re-parses stably but is NOT valid Vertica SQL. The body is captured verbatim from
+    # the source so quantifiers/operators keep their exact spelling on regen.
+    Case(id="match_clause_quantified",
+         sql="INSERT INTO dw.mq SELECT uid FROM src_s.clicks "
+             "MATCH (PARTITION BY uid ORDER BY ts "
+             "DEFINE start AS url = 'a', mid AS url = 'b', fin AS url = 'c' "
+             "PATTERN P AS (start mid+ fin*))",
+         schema=_EV, expected_columns=("uid",),
+         expected_edges=frozenset({("src_s.clicks.uid", "dw.mq.uid")}),
+         roundtrip="sql"),
 ]
 CASES += PHASE3B
 
