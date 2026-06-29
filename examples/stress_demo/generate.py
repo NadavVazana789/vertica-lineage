@@ -29,6 +29,8 @@ def main():
     for k in range(N_CHAINS):
         schemas = [f"src_c{k}"] + [f"wh_c{k}_{j}" for j in range(1, DEPTH)]
         for j, sch in enumerate(schemas):
+            # every table is named 't' — the same name reused across all 60 schemas;
+            # the schema prefix is what distinguishes them (alias-disambiguation stress test)
             tables[f"{sch}.t"] = coldefs
             if j > 0:
                 sql.append(f"INSERT INTO {sch}.t SELECT {collist} FROM {schemas[j-1]}.t;")
