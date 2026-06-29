@@ -20,10 +20,12 @@ _ORDERS = {
 SEED: list[Case] = [
     Case(
         id="plain_select",
+        # Bare SELECT classifies as plumbing in _classify (no INSERT/CTAS/UPDATE/MERGE
+        # target). Retained to lock that classification; round-trip of a simple
+        # projection is covered by simple_projection_roundtrip above.
         sql="SELECT order_id, amount FROM src_s.orders_raw",
         schema=_ORDERS,
-        expected_kind="plumbing",  # bare SELECT has no destination; _classify returns "plumbing"
-        expected_columns=("order_id", "amount"),
+        expected_kind="plumbing",
     ),
     Case(
         id="insert_select",
@@ -51,6 +53,16 @@ SEED: list[Case] = [
         expected_edges=frozenset({
             ("src_s.orders_raw.order_id", "dw.top.order_id"),
             ("src_s.orders_raw.ts", "dw.top.ts"),
+        }),
+    ),
+    Case(
+        id="simple_projection_roundtrip",
+        sql="INSERT INTO dw.proj SELECT order_id, amount FROM src_s.orders_raw",
+        schema=_ORDERS,
+        expected_columns=("order_id", "amount"),
+        expected_edges=frozenset({
+            ("src_s.orders_raw.order_id", "dw.proj.order_id"),
+            ("src_s.orders_raw.amount", "dw.proj.amount"),
         }),
     ),
     Case(
