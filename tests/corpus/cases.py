@@ -121,3 +121,59 @@ PHASE1: list[Case] = [
 ]
 
 CASES += PHASE1
+
+# --- Phase 2: query shape ---
+_TWO = {
+    ("src_s", "orders_raw"): [("order_id", "INT", 1), ("amount", "INT", 2), ("ts", "TIMESTAMP", 3)],
+    ("src_s", "cust"): [("order_id", "INT", 1), ("region", "VARCHAR", 2)],
+}
+PHASE2: list[Case] = [
+    Case(id="join_two_tables",
+         sql="INSERT INTO dw.j SELECT o.order_id, c.region FROM src_s.orders_raw o "
+             "JOIN src_s.cust c ON o.order_id = c.order_id",
+         schema=_TWO, expected_columns=("order_id", "region"),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.j.order_id"),
+                                   ("src_s.cust.region", "dw.j.region")})),
+    Case(id="left_join",
+         sql="INSERT INTO dw.j SELECT o.order_id, c.region FROM src_s.orders_raw o "
+             "LEFT JOIN src_s.cust c ON o.order_id = c.order_id",
+         schema=_TWO, expected_columns=("order_id", "region"),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.j.order_id"),
+                                   ("src_s.cust.region", "dw.j.region")})),
+    Case(id="union_all",
+         sql="INSERT INTO dw.u SELECT order_id FROM src_s.orders_raw "
+             "UNION ALL SELECT order_id FROM src_s.cust",
+         schema=_TWO, expected_columns=("order_id",),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.u.order_id"),
+                                   ("src_s.cust.order_id", "dw.u.order_id")})),
+    Case(id="scalar_subquery",
+         sql="INSERT INTO dw.s SELECT order_id, (SELECT MAX(region) FROM src_s.cust) AS r "
+             "FROM src_s.orders_raw",
+         schema=_TWO, expected_columns=("order_id", "r"),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.s.order_id"),
+                                   ("src_s.cust.region", "dw.s.r")})),
+    Case(id="derived_table",
+         sql="INSERT INTO dw.d SELECT t.order_id FROM (SELECT order_id FROM src_s.orders_raw) t",
+         schema=_TWO, expected_columns=("order_id",),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.d.order_id")})),
+    Case(id="group_by_agg",
+         sql="INSERT INTO dw.g SELECT order_id, SUM(amount) AS total FROM src_s.orders_raw GROUP BY order_id",
+         schema=_TWO, expected_columns=("order_id", "total"),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.g.order_id"),
+                                   ("src_s.orders_raw.amount", "dw.g.total")})),
+    Case(id="grouping_sets",
+         sql="INSERT INTO dw.gs SELECT order_id, SUM(amount) AS total FROM src_s.orders_raw "
+             "GROUP BY GROUPING SETS ((order_id), ())",
+         schema=_TWO, expected_columns=("order_id", "total"),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.gs.order_id"),
+                                   ("src_s.orders_raw.amount", "dw.gs.total")})),
+    Case(id="window_rank",
+         sql="INSERT INTO dw.w SELECT order_id, RANK() OVER (PARTITION BY order_id ORDER BY amount) AS rk "
+             "FROM src_s.orders_raw",
+         schema=_TWO, expected_columns=("order_id", "rk"),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.w.order_id"),
+                                   ("src_s.orders_raw.amount", "dw.w.rk"),
+                                   ("src_s.orders_raw.order_id", "dw.w.rk")})),
+]
+
+CASES += PHASE2
