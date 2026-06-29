@@ -95,15 +95,51 @@ class TimeSeries(exp.Expression):
     arg_types = {"alias": True, "interval": True, "window": True}
 
 
+# Keywords (case-insensitive) introducing / appearing inside the MATCH clause; all tokenize
+# as plain VARs (none are sqlglot keywords).
+_MATCH_KW = "MATCH"
+_INTERPOLATE_KW = "INTERPOLATE"
+
+
+class Match(exp.Expression):
+    """Vertica event-series pattern matching:
+
+        MATCH ( [PARTITION BY cols] ORDER BY cols
+                DEFINE <event> AS <predicate>[, ...]
+                PATTERN <name> AS ( <regex of event names> ) )
+
+    Sits after HAVING in the clause order. arg_types:
+      partition_by -- optional list of partition columns
+      order        -- the ``exp.Order`` (mandatory ORDER BY)
+      define       -- list of ``exp.Alias`` (this=<predicate>, alias=<event name>)
+      pattern      -- one ``exp.Alias`` (this=Var holding the raw regex, alias=<pattern name>)
+    """
+
+    arg_types = {"partition_by": False, "order": True, "define": True, "pattern": True}
+
+
+class Interpolate(exp.Binary):
+    """Vertica event-series-join predicate: ``a.t INTERPOLATE PREVIOUS|NEXT VALUE b.t``.
+
+    Lives inside a join ``ON`` condition. arg_types:
+      this       -- left time expression (e.g. ``a.ts``)
+      expression -- right time expression (e.g. ``b.ts``)
+      direction  -- ``"PREVIOUS"`` or ``"NEXT"``
+    """
+
+    arg_types = {"this": True, "expression": True, "direction": True}
+
+
 class Vertica(Postgres):
     class Parser(Postgres.Parser):
         def _parse_table_alias(self, alias_tokens=None):
-            # TIMESERIES tokenizes as a VAR and would otherwise be swallowed as the FROM
-            # table's alias. Refuse it here so the query-modifier hook can claim the clause.
+            # TIMESERIES and MATCH tokenize as VARs and would otherwise be swallowed as the
+            # FROM table's alias. Refuse them here so the query-modifier hook can claim the
+            # clause.
             if (
                 self._curr is not None
                 and self._curr.token_type == TokenType.VAR
-                and self._curr.text.upper() == _TIMESERIES_KW
+                and self._curr.text.upper() in (_TIMESERIES_KW, _MATCH_KW)
             ):
                 return None
             return super()._parse_table_alias(alias_tokens)
@@ -120,17 +156,90 @@ class Vertica(Postgres):
                 TimeSeries, alias=alias, interval=interval, window=window
             )
 
+        def _parse_match(self) -> "Match":
+            # Cursor is on the MATCH VAR token.
+            self._advance()  # consume MATCH
+            self._match_l_paren()
+            partition_by = None
+            if self._match(TokenType.PARTITION_BY):
+                partition_by = self._parse_csv(self._parse_column)
+            order = self._parse_order()  # consumes ORDER BY <cols>
+            self._match_text_seq("DEFINE")  # DEFINE tokenizes as a VAR
+            define = self._parse_csv(self._parse_match_define)
+            self._match_text_seq("PATTERN")  # PATTERN tokenizes as a VAR
+            pattern = self._parse_match_pattern()
+            self._match_r_paren()
+            return self.expression(
+                Match, partition_by=partition_by, order=order, define=define, pattern=pattern
+            )
+
+        def _parse_match_define(self) -> exp.Alias:
+            # <event name> AS <predicate>, e.g. ``start AS url = 'a'``.
+            name = self._parse_id_var()
+            self._match(TokenType.ALIAS)  # AS
+            predicate = self._parse_assignment()
+            return self.expression(exp.Alias, this=predicate, alias=name)
+
+        def _parse_match_pattern(self) -> exp.Alias:
+            # <pattern name> AS ( <regex of event names> ), e.g. ``P AS (start mid)``.
+            # The regex body is not ordinary SQL (juxtaposed event names + regex operators),
+            # so capture it verbatim into a Var and re-emit it unchanged.
+            name = self._parse_id_var()
+            self._match(TokenType.ALIAS)  # AS
+            self._match_l_paren()
+            parts: list[str] = []
+            depth = 1
+            while self._curr is not None and depth > 0:
+                if self._curr.token_type == TokenType.L_PAREN:
+                    depth += 1
+                elif self._curr.token_type == TokenType.R_PAREN:
+                    depth -= 1
+                    if depth == 0:
+                        break
+                parts.append(self._curr.text)
+                self._advance()
+            self._match_r_paren()
+            return self.expression(exp.Alias, this=exp.var(" ".join(parts)), alias=name)
+
         def _parse_query_modifiers(self, this):
             this = super()._parse_query_modifiers(this)
-            if (
+            # TIMESERIES (between WHERE and GROUP BY) and MATCH (after HAVING) both surface as
+            # un-consumed VARs once super()'s modifier loop breaks. Claim whichever is present,
+            # then resume modifier parsing for any trailing GROUP BY / HAVING / ORDER BY / LIMIT.
+            while (
                 isinstance(this, exp.Select)
                 and self._curr is not None
                 and self._curr.token_type == TokenType.VAR
-                and self._curr.text.upper() == _TIMESERIES_KW
             ):
-                this.set("timeseries", self._parse_timeseries())
-                # Resume modifier parsing for any trailing GROUP BY / HAVING / ORDER BY / LIMIT.
+                kw = self._curr.text.upper()
+                if kw == _TIMESERIES_KW:
+                    this.set("timeseries", self._parse_timeseries())
+                elif kw == _MATCH_KW:
+                    this.set("vmatch", self._parse_match())
+                else:
+                    break
                 this = super()._parse_query_modifiers(this)
+            return this
+
+        def _parse_assignment(self):
+            this = super()._parse_assignment()
+            # Event-series-join predicate ``<left> INTERPOLATE PREVIOUS|NEXT VALUE <right>``
+            # appears inside a join ON; INTERPOLATE/PREVIOUS/NEXT/VALUE all tokenize as VARs,
+            # so super() stops after the left operand. Wrap it into an Interpolate node.
+            if (
+                this is not None
+                and self._curr is not None
+                and self._curr.token_type == TokenType.VAR
+                and self._curr.text.upper() == _INTERPOLATE_KW
+            ):
+                self._advance()  # consume INTERPOLATE
+                direction = (self._curr.text.upper() if self._curr is not None else "")
+                self._advance()  # consume PREVIOUS / NEXT
+                self._match_text_seq("VALUE")  # VALUE tokenizes as a VAR
+                right = super()._parse_assignment()
+                return self.expression(
+                    Interpolate, this=this, expression=right, direction=direction
+                )
             return this
 
         def _parse_limit(self, this=None, top=False, skip_limit_token=False):
@@ -178,12 +287,37 @@ class Vertica(Postgres):
             window = self.sql(window_expr).strip()  # -> "OVER (PARTITION BY ...)"
             return self.seg(f"TIMESERIES {alias} AS {interval} {window}")
 
+        def match_sql(self, expression: Match) -> str:
+            segs: list[str] = []
+            partition_by = expression.args.get("partition_by")
+            if partition_by:
+                segs.append("PARTITION BY " + ", ".join(self.sql(c) for c in partition_by))
+            order = expression.args.get("order")
+            if order is not None:
+                segs.append(self.sql(order).strip())  # -> "ORDER BY ts"
+            define = ", ".join(
+                f"{self.sql(d, 'alias')} AS {self.sql(d, 'this')}"
+                for d in expression.args["define"]
+            )
+            segs.append(f"DEFINE {define}")
+            pattern = expression.args["pattern"]
+            segs.append(
+                f"PATTERN {self.sql(pattern, 'alias')} AS ({self.sql(pattern, 'this')})"
+            )
+            return self.seg(f"MATCH ({' '.join(segs)})")
+
+        def interpolate_sql(self, expression: Interpolate) -> str:
+            left = self.sql(expression, "this")
+            right = self.sql(expression, "expression")
+            direction = expression.args.get("direction") or "PREVIOUS"
+            return f"{left} INTERPOLATE {direction} VALUE {right}"
+
         def query_modifiers(self, expression: exp.Expression, *sqls: str) -> str:
             # Emit the TIMESERIES clause from its fixed AST position (between WHERE and
             # GROUP BY) rather than by substring-searching the rendered query. When no
             # TIMESERIES is attached to this Select we defer entirely to the base impl so
             # existing behaviour is byte-for-byte preserved.
-            if not expression.args.get("timeseries"):
+            if not expression.args.get("timeseries") and not expression.args.get("vmatch"):
                 return super().query_modifiers(expression, *sqls)
             # Mirror sqlglot 25.24.0's Generator.query_modifiers assembly exactly, adding
             # one line: self.sql(expression, "timeseries") between "where" and "group".
@@ -206,6 +340,7 @@ class Vertica(Postgres):
                 self.sql(expression, "timeseries"),  # TIMESERIES: after WHERE, before GROUP BY
                 self.sql(expression, "group"),
                 self.sql(expression, "having"),
+                self.sql(expression, "vmatch"),  # MATCH: after HAVING, before set-ops / ORDER BY
                 *[gen(self, expression) for gen in self.AFTER_HAVING_MODIFIER_TRANSFORMS.values()],
                 self.sql(expression, "order"),
                 *self.offset_limit_modifiers(expression, isinstance(limit, exp.Fetch), limit),

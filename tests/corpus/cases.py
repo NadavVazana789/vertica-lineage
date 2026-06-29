@@ -215,3 +215,27 @@ PHASE3A.append(
                                    ("src_s.events.val", "dw.ts2.fv")}),
          roundtrip="sql"))
 CASES.append(PHASE3A[-1])
+
+# --- Phase 3b: MATCH, event-series INTERPOLATE join ---
+_EV = {("src_s", "clicks"): [("uid", "INT", 1), ("url", "VARCHAR", 2), ("ts", "TIMESTAMP", 3)]}
+PHASE3B: list[Case] = [
+    Case(id="match_clause",
+         sql="INSERT INTO dw.m SELECT uid, EVENT_NAME() AS ev FROM src_s.clicks "
+             "MATCH (PARTITION BY uid ORDER BY ts DEFINE start AS url = 'a', mid AS url = 'b' "
+             "PATTERN P AS (start mid))",
+         schema=_EV, expected_columns=("uid", "ev"),
+         expected_edges=frozenset({("src_s.clicks.uid", "dw.m.uid")}),
+         roundtrip="sql"),
+]
+CASES += PHASE3B
+
+PHASE3B += [
+    Case(id="event_series_join",
+         sql="INSERT INTO dw.es SELECT a.uid, b.url FROM src_s.clicks a "
+             "FULL OUTER JOIN src_s.clicks b ON a.ts INTERPOLATE PREVIOUS VALUE b.ts",
+         schema=_EV, expected_columns=("uid", "url"),
+         expected_edges=frozenset({("src_s.clicks.uid", "dw.es.uid"),
+                                   ("src_s.clicks.url", "dw.es.url")}),
+         roundtrip="sql"),
+]
+CASES += PHASE3B[-1:]
