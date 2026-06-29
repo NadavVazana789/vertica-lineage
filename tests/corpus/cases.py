@@ -74,3 +74,50 @@ SEED: list[Case] = [
 
 # Later tasks extend this list (Phase 1..4 append their category lists here).
 CASES: list[Case] = [*SEED]
+
+# --- Phase 1: expressions & data types ---
+PHASE1: list[Case] = [
+    Case(id="cast_doublecolon",
+         sql="INSERT INTO dw.t SELECT amount::FLOAT AS amt FROM src_s.orders_raw",
+         schema=_ORDERS, expected_columns=("amt",),
+         expected_edges=frozenset({("src_s.orders_raw.amount", "dw.t.amt")})),
+    Case(id="cast_call",
+         sql="INSERT INTO dw.t SELECT CAST(amount AS DECIMAL(18,2)) AS amt FROM src_s.orders_raw",
+         schema=_ORDERS, expected_columns=("amt",),
+         expected_edges=frozenset({("src_s.orders_raw.amount", "dw.t.amt")})),
+    Case(id="decode",
+         sql="INSERT INTO dw.t SELECT DECODE(order_id, 1, 'a', 'b') AS lbl FROM src_s.orders_raw",
+         schema=_ORDERS, expected_columns=("lbl",),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.t.lbl")})),
+    Case(id="nvl_zeroifnull",
+         sql="INSERT INTO dw.t SELECT NVL(amount, 0) + ZEROIFNULL(order_id) AS v FROM src_s.orders_raw",
+         schema=_ORDERS, expected_columns=("v",),
+         expected_edges=frozenset({("src_s.orders_raw.amount", "dw.t.v"),
+                                   ("src_s.orders_raw.order_id", "dw.t.v")})),
+    Case(id="split_part_regexp",
+         sql="INSERT INTO dw.t SELECT SPLIT_PART(REGEXP_REPLACE(order_id::VARCHAR, '\\\\d', 'x'), '-', 1) AS p "
+             "FROM src_s.orders_raw",
+         schema=_ORDERS, expected_columns=("p",),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.t.p")})),
+    Case(id="datediff_timestampadd",
+         sql="INSERT INTO dw.t SELECT DATEDIFF('day', ts, TIMESTAMPADD('hour', 1, ts)) AS d "
+             "FROM src_s.orders_raw",
+         schema=_ORDERS, expected_columns=("d",),
+         expected_edges=frozenset({("src_s.orders_raw.ts", "dw.t.d")})),
+    Case(id="case_expr_concat",
+         sql="INSERT INTO dw.t SELECT CASE WHEN amount > 0 THEN order_id::VARCHAR ELSE 'n' END || 'x' AS c "
+             "FROM src_s.orders_raw",
+         schema=_ORDERS, expected_columns=("c",),
+         expected_edges=frozenset({("src_s.orders_raw.amount", "dw.t.c"),
+                                   ("src_s.orders_raw.order_id", "dw.t.c")})),
+    Case(id="greatest_least",
+         sql="INSERT INTO dw.t SELECT GREATEST(amount, order_id) AS g, LEAST(amount, order_id) AS l "
+             "FROM src_s.orders_raw",
+         schema=_ORDERS, expected_columns=("g", "l"),
+         expected_edges=frozenset({("src_s.orders_raw.amount", "dw.t.g"),
+                                   ("src_s.orders_raw.order_id", "dw.t.g"),
+                                   ("src_s.orders_raw.amount", "dw.t.l"),
+                                   ("src_s.orders_raw.order_id", "dw.t.l")})),
+]
+
+CASES += PHASE1

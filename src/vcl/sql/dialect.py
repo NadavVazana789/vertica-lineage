@@ -64,6 +64,16 @@ class Vertica(Postgres):
             return limit
 
     class Generator(Postgres.Generator):
+        # Override Postgres's TRANSFORMS that convert Vertica-native functions to
+        # PostgreSQL equivalents. Each override renders the function as Vertica expects.
+        TRANSFORMS = {
+            **Postgres.Generator.TRANSFORMS,
+            # Postgres converts DateDiff → AGE(...). Vertica spells it DATEDIFF(part, start, end).
+            # The Vertica parse (default Func builder) maps: this=part, expression=start, unit=end.
+            # function_fallback_sql iterates arg_types in order → DATEDIFF(this, expression, unit).
+            exp.DateDiff: lambda self, e: self.function_fallback_sql(e),
+        }
+
         def analyticlimit_sql(self, expression: AnalyticLimit) -> str:
             count = self.sql(expression, "this").strip()  # -> "LIMIT 1"
             count = count if count.upper().startswith("LIMIT") else f"LIMIT {count}"
