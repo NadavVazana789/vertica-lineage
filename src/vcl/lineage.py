@@ -18,18 +18,39 @@ def _target_table(stmt_expr: exp.Expression) -> tuple:
 def _select_of(stmt_expr: exp.Expression) -> exp.Select:
     return stmt_expr.find(exp.Select)
 
-def _resolve_table_ref(col: exp.Column, select: exp.Select) -> tuple | None:
-    """Map a (possibly qualify()-stamped) column's table reference to (db, name).
+def _from_join_sources(select: exp.Select) -> list:
+    """The immediate FROM + JOIN sources of `select` (one scope level only)."""
+    sources = []
+    frm = select.args.get("from")
+    if frm is not None:
+        sources.append(frm.this)
+    for join in select.args.get("joins") or []:
+        sources.append(join.this)
+    return sources
 
-    qualify() stamps columns with the table name/alias but not the schema, so we look
-    the reference back up against the FROM/JOIN tables to recover the real (db, name).
+def _resolve_column_origin(tref: str, col_name: str, select: exp.Select) -> tuple | None:
+    """Resolve a (table-ref, column) within `select`'s scope to its ultimate (db, name, col).
+
+    qualify() stamps columns with the table name/alias but not the schema. We look the
+    reference up against `select`'s immediate FROM/JOIN sources and follow derived tables
+    (subqueries) recursively, so a column reaching the warehouse through one or more nested
+    SELECTs is traced back to the real base table and column it originates from.
     """
-    tref = col.table
-    for tbl in select.find_all(exp.Table):
-        if isinstance(tbl.parent, (exp.Insert, exp.Into)):
-            continue
-        if not tref or tbl.alias == tref or tbl.name == tref:
-            return (tbl.db, tbl.name)
+    for src in _from_join_sources(select):
+        if isinstance(src, exp.Table):
+            if isinstance(src.parent, (exp.Insert, exp.Into)):
+                continue
+            if not tref or src.alias == tref or src.name == tref:
+                return (src.db, src.name, col_name)
+        elif isinstance(src, exp.Subquery) and isinstance(src.this, exp.Select):
+            if tref and src.alias != tref:
+                continue
+            for proj in src.this.selects:
+                if proj.alias_or_name == col_name:
+                    inner = proj.find(exp.Column)
+                    if inner is None:
+                        return None
+                    return _resolve_column_origin(inner.table, inner.name, src.this)
     return None
 
 def build_statement_lineage(stmt: Statement, qualified: exp.Expression) -> StatementLineage:
@@ -73,27 +94,33 @@ def build_statement_lineage(stmt: Statement, qualified: exp.Expression) -> State
     ts_node = select.args.get("timeseries")
     if ts_node is not None:
         slice_name = ts_node.args["alias"].name
-        # Discard the spurious "source column == slice alias" edges.
-        column_edges = [ce for ce in column_edges
-                        if ce.src_column_id.split(".")[-1] != slice_name]
+        # Output columns that reference the slice alias — these are the destinations whose
+        # lineage must come from the OVER ORDER BY time column, not from qualify()'s
+        # spurious slice-as-source stamp.
+        slice_dsts = {
+            column_id(tschema, tname, proj.alias_or_name)
+            for proj in select.selects
+            if any(c.name == slice_name for c in proj.find_all(exp.Column))
+        }
+        # Drop spurious edges scoped by DESTINATION (the slice-referencing outputs), NOT by
+        # source-column name: a legitimately projected source column that merely shares the
+        # slice alias's name must keep its edge.
+        column_edges = [ce for ce in column_edges if ce.dst_column_id not in slice_dsts]
         window = ts_node.args.get("window")
         order = window.args.get("order") if window is not None else None
         time_col = order.find(exp.Column) if order is not None else None
-        resolved = _resolve_table_ref(time_col, select) if time_col is not None else None
-        if resolved is not None:
-            tdb, tname_src = resolved
-            time_src_id = column_id(tdb, tname_src, time_col.name)
+        resolved = (_resolve_column_origin(time_col.table, time_col.name, select)
+                    if time_col is not None else None)
+        if resolved is not None and slice_dsts:
+            tdb, tname_src, tcol = resolved
+            time_src_id = column_id(tdb, tname_src, tcol)
             s_id = table_id(tdb, tname_src)
-            for proj in select.selects:
-                if any(c.name == slice_name for c in proj.find_all(exp.Column)):
-                    column_edges.append(ColumnEdge(
-                        src_column_id=time_src_id,
-                        dst_column_id=column_id(tschema, tname, proj.alias_or_name),
-                        statement_id=stmt.id))
-                    if s_id != tgt_id and s_id not in seen_tables:
-                        seen_tables.add(s_id)
-                        table_edges.append(TableEdge(src_table_id=s_id,
-                                                     dst_table_id=tgt_id,
-                                                     statement_id=stmt.id))
+            for dst in slice_dsts:
+                column_edges.append(ColumnEdge(
+                    src_column_id=time_src_id, dst_column_id=dst, statement_id=stmt.id))
+            if s_id != tgt_id and s_id not in seen_tables:
+                seen_tables.add(s_id)
+                table_edges.append(TableEdge(src_table_id=s_id, dst_table_id=tgt_id,
+                                             statement_id=stmt.id))
     return StatementLineage(target=(tschema, tname), table_edges=table_edges,
                             column_edges=column_edges, output_columns=out_cols)

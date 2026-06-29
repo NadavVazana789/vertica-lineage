@@ -181,7 +181,7 @@ CASES += PHASE2
 # --- Phase 3a: analytic LIMIT lineage + TIMESERIES ---
 _TS = {("src_s", "events"): [("id", "INT", 1), ("val", "FLOAT", 2), ("ts", "TIMESTAMP", 3)]}
 PHASE3A: list[Case] = [
-    Case(id="limit_over_partition_not_projected",
+    Case(id="limit_over_order_not_projected",
          sql="INSERT INTO dw.top SELECT id FROM src_s.events "
              "LIMIT 1 OVER (PARTITION BY id ORDER BY ts DESC)",
          schema=_TS, expected_columns=("id",),
@@ -196,5 +196,22 @@ PHASE3A.append(
          schema=_TS, expected_columns=("st", "fv"),
          expected_edges=frozenset({("src_s.events.ts", "dw.ts.st"),
                                    ("src_s.events.val", "dw.ts.fv")}),
+         roundtrip="sql"))
+CASES.append(PHASE3A[-1])
+
+# Subquery-safety: a TIMESERIES query whose FROM is a derived table that itself
+# contains GROUP BY. A substring-based splice of the TIMESERIES clause would match the
+# INNER " GROUP BY" and land the clause inside the derived table → invalid SQL. The
+# structural (AST-positioned) emission must place TIMESERIES on the OUTER select only.
+# Edge trace: st = slice_time (the OVER ORDER BY time column ts, traced through derived
+# table d back to src_s.events.ts); fv = TS_FIRST_VALUE(val) → src_s.events.val.
+PHASE3A.append(
+    Case(id="timeseries_derived_table",
+         sql="INSERT INTO dw.ts2 SELECT slice_time AS st, TS_FIRST_VALUE(val) AS fv "
+             "FROM (SELECT id, val, ts FROM src_s.events GROUP BY id, val, ts) d "
+             "TIMESERIES slice_time AS '1 hour' OVER (PARTITION BY id ORDER BY ts)",
+         schema=_TS, expected_columns=("st", "fv"),
+         expected_edges=frozenset({("src_s.events.ts", "dw.ts2.st"),
+                                   ("src_s.events.val", "dw.ts2.fv")}),
          roundtrip="sql"))
 CASES.append(PHASE3A[-1])

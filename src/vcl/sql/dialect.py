@@ -43,13 +43,22 @@ It sits between WHERE and GROUP BY. Two distinct probing findings shaped the hoo
    HAVING / ORDER BY / LIMIT modifiers are still consumed.
 
 The OVER window reuses the very same _parse_window gotcha as AnalyticLimit above (do NOT
-pre-consume OVER; hand it a throw-away sentinel ``this`` dropped at generation). The generator
-emits the clause between WHERE and GROUP BY by overriding ``query_modifiers``.
+pre-consume OVER; hand it a throw-away sentinel ``this`` dropped at generation).
+
+Generator placement is STRUCTURAL, not textual. ``query_modifiers`` is overridden to
+mirror sqlglot's own modifier assembly (sqlglot 25.24.0) and emit the rendered TIMESERIES
+clause from its fixed AST position — between ``where`` and ``group`` — by calling
+``self.sql(expression, "timeseries")`` inline. An earlier implementation substring-searched
+the already-rendered query for `` GROUP BY``/`` ORDER BY``/`` LIMIT`` and spliced there;
+that matched keywords inside derived tables / subqueries / string literals and could land
+the clause in the middle of an inner query. Rendering by AST position is subquery-safe: the
+clause attaches to whichever Select owns it and never leaks into nested scopes.
 """
 from __future__ import annotations
 
 from sqlglot import exp
 from sqlglot.dialects.postgres import Postgres
+from sqlglot.helper import csv
 from sqlglot.tokens import TokenType
 
 # Sentinel attached as the Window's ``this`` during parsing; never rendered (dropped in
@@ -170,22 +179,40 @@ class Vertica(Postgres):
             return self.seg(f"TIMESERIES {alias} AS {interval} {window}")
 
         def query_modifiers(self, expression: exp.Expression, *sqls: str) -> str:
-            # Inject the TIMESERIES clause between WHERE and GROUP BY. We delegate to the
-            # base implementation for everything else, then splice the rendered clause in
-            # right before GROUP BY (or before HAVING/ORDER/LIMIT if no GROUP BY) — falling
-            # back to appending after WHERE when none of those are present.
-            base = super().query_modifiers(expression, *sqls)
-            ts = expression.args.get("timeseries")
-            if not ts:
-                return base
-            clause = self.sql(expression, "timeseries")
-            if not clause:
-                return base
-            for anchor in (" GROUP BY", " HAVING", " ORDER BY", " LIMIT", " OFFSET"):
-                idx = base.find(anchor)
-                if idx != -1:
-                    return base[:idx] + clause + base[idx:]
-            return base + clause
+            # Emit the TIMESERIES clause from its fixed AST position (between WHERE and
+            # GROUP BY) rather than by substring-searching the rendered query. When no
+            # TIMESERIES is attached to this Select we defer entirely to the base impl so
+            # existing behaviour is byte-for-byte preserved.
+            if not expression.args.get("timeseries"):
+                return super().query_modifiers(expression, *sqls)
+            # Mirror sqlglot 25.24.0's Generator.query_modifiers assembly exactly, adding
+            # one line: self.sql(expression, "timeseries") between "where" and "group".
+            # Because each piece is rendered from its own AST node, a derived table /
+            # subquery / string literal that happens to contain GROUP BY / ORDER BY / LIMIT
+            # can never capture the clause — it lands on this Select alone.
+            limit = expression.args.get("limit")
+            if self.LIMIT_FETCH == "LIMIT" and isinstance(limit, exp.Fetch):
+                limit = exp.Limit(expression=exp.maybe_copy(limit.args.get("count")))
+            elif self.LIMIT_FETCH == "FETCH" and isinstance(limit, exp.Limit):
+                limit = exp.Fetch(direction="FIRST", count=exp.maybe_copy(limit.expression))
+            return csv(
+                *sqls,
+                *[self.sql(join) for join in expression.args.get("joins") or []],
+                self.sql(expression, "connect"),
+                self.sql(expression, "match"),
+                *[self.sql(lateral) for lateral in expression.args.get("laterals") or []],
+                self.sql(expression, "prewhere"),
+                self.sql(expression, "where"),
+                self.sql(expression, "timeseries"),  # TIMESERIES: after WHERE, before GROUP BY
+                self.sql(expression, "group"),
+                self.sql(expression, "having"),
+                *[gen(self, expression) for gen in self.AFTER_HAVING_MODIFIER_TRANSFORMS.values()],
+                self.sql(expression, "order"),
+                *self.offset_limit_modifiers(expression, isinstance(limit, exp.Fetch), limit),
+                *self.after_limit_modifiers(expression),
+                self.options_modifier(expression),
+                sep="",
+            )
 
 
 Vertica  # noqa: B018  — referenced so the import registers the dialect
