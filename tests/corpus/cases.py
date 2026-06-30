@@ -10,6 +10,7 @@ class Case:
     expected_columns: tuple = ()
     expected_edges: frozenset = frozenset()
     roundtrip: str = "tree"
+    expected_sql_contains: tuple = ()
 
 # Shared tiny schema used by many cases.
 _ORDERS = {
@@ -54,6 +55,7 @@ SEED: list[Case] = [
             ("src_s.orders_raw.order_id", "dw.top.order_id"),
             ("src_s.orders_raw.ts", "dw.top.ts"),
         }),
+        expected_sql_contains=("LIMIT 1 OVER (PARTITION BY",),
     ),
     Case(
         id="simple_projection_roundtrip",
@@ -185,7 +187,8 @@ PHASE3A: list[Case] = [
          sql="INSERT INTO dw.top SELECT id FROM src_s.events "
              "LIMIT 1 OVER (PARTITION BY id ORDER BY ts DESC)",
          schema=_TS, expected_columns=("id",),
-         expected_edges=frozenset({("src_s.events.id", "dw.top.id")})),
+         expected_edges=frozenset({("src_s.events.id", "dw.top.id")}),
+         expected_sql_contains=("LIMIT 1 OVER (PARTITION BY",)),
 ]
 CASES += PHASE3A
 
@@ -196,7 +199,8 @@ PHASE3A.append(
          schema=_TS, expected_columns=("st", "fv"),
          expected_edges=frozenset({("src_s.events.ts", "dw.ts.st"),
                                    ("src_s.events.val", "dw.ts.fv")}),
-         roundtrip="sql"))
+         roundtrip="sql",
+         expected_sql_contains=("TIMESERIES slice_time AS '1 hour' OVER (",)))
 CASES.append(PHASE3A[-1])
 
 # Subquery-safety: a TIMESERIES query whose FROM is a derived table that itself
@@ -213,7 +217,8 @@ PHASE3A.append(
          schema=_TS, expected_columns=("st", "fv"),
          expected_edges=frozenset({("src_s.events.ts", "dw.ts2.st"),
                                    ("src_s.events.val", "dw.ts2.fv")}),
-         roundtrip="sql"))
+         roundtrip="sql",
+         expected_sql_contains=("TIMESERIES", ") AS d TIMESERIES")))
 CASES.append(PHASE3A[-1])
 
 # --- Phase 3b: MATCH, event-series INTERPOLATE join ---
@@ -225,7 +230,8 @@ PHASE3B: list[Case] = [
              "PATTERN P AS (start mid))",
          schema=_EV, expected_columns=("uid", "ev"),
          expected_edges=frozenset({("src_s.clicks.uid", "dw.m.uid")}),
-         roundtrip="sql"),
+         roundtrip="sql",
+         expected_sql_contains=("MATCH (", "PATTERN P AS (start mid)")),
     # Quantified PATTERN regex (mid+ fin*). The pattern body must round-trip to VALID
     # Vertica: a naive token space-join renders the quantifiers as "mid + fin *", which
     # re-parses stably but is NOT valid Vertica SQL. The body is captured verbatim from
@@ -237,7 +243,8 @@ PHASE3B: list[Case] = [
              "PATTERN P AS (start mid+ fin*))",
          schema=_EV, expected_columns=("uid",),
          expected_edges=frozenset({("src_s.clicks.uid", "dw.mq.uid")}),
-         roundtrip="sql"),
+         roundtrip="sql",
+         expected_sql_contains=("(start mid+ fin*)",)),
 ]
 CASES += PHASE3B
 
@@ -248,6 +255,7 @@ PHASE3B += [
          schema=_EV, expected_columns=("uid", "url"),
          expected_edges=frozenset({("src_s.clicks.uid", "dw.es.uid"),
                                    ("src_s.clicks.url", "dw.es.url")}),
-         roundtrip="sql"),
+         roundtrip="sql",
+         expected_sql_contains=("INTERPOLATE PREVIOUS VALUE",)),
 ]
 CASES += PHASE3B[-1:]

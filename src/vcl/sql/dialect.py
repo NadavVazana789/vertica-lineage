@@ -215,19 +215,21 @@ class Vertica(Postgres):
                 and r_paren.start is not None
             ):
                 body = self.sql[l_paren.end + 1 : r_paren.start].strip()
-            # Fallback (no raw SQL available): token-join that does NOT space-pad regex
-            # quantifier/operator tokens, so the result is still valid Vertica.
+            # Best-effort fallback, unreachable on a normal parse (``self.sql`` is always
+            # populated, so the verbatim slice above always wins). Token-join that avoids
+            # space-padding regex quantifier/operator tokens (``* + ? | )`` and the operand
+            # after ``|``). Best-effort only — not guaranteed valid for every operator combo.
             if not body:
                 tokens = self._tokens[start_index : self._index]
                 no_space_before = {
                     TokenType.STAR, TokenType.PLUS, TokenType.PLACEHOLDER,
-                    TokenType.R_PAREN,
+                    TokenType.PIPE, TokenType.R_PAREN,
                 }
                 pieces: list[str] = []
                 for tok in tokens:
                     if pieces and tok.token_type in no_space_before:
                         pieces[-1] = pieces[-1] + tok.text
-                    elif pieces and pieces[-1].endswith("("):
+                    elif pieces and pieces[-1].endswith(("(", "|")):
                         pieces[-1] = pieces[-1] + tok.text
                     else:
                         pieces.append(tok.text)
