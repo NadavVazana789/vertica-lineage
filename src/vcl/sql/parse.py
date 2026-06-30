@@ -28,6 +28,10 @@ def _classify(e: exp.Expression) -> str:
         return "plumbing"                # bare CREATE TABLE
     if isinstance(e, (exp.Merge, exp.Update)):
         return "data"
+    # Vertica SELECT ... INTO <newtable> FROM ... creates a table (sqlglot models it as a
+    # Select carrying an `into` arg). A bare SELECT with no INTO stays plumbing.
+    if isinstance(e, exp.Select) and e.args.get("into") is not None:
+        return "data"
     # ALTER TABLE a, b RENAME TO b, a is multi-table syntax sqlglot does not model;
     # it falls back to exp.Command. TRUNCATE parses as exp.TruncateTable.
     if isinstance(e, (exp.Alter, exp.Drop, exp.TruncateTable, exp.Command)):

@@ -12,8 +12,102 @@ class StatementLineage:
     output_columns: list = field(default_factory=list)
 
 def _target_table(stmt_expr: exp.Expression) -> tuple:
-    tbl = stmt_expr.this.find(exp.Table) if isinstance(stmt_expr, exp.Insert) else stmt_expr.find(exp.Table)
+    if isinstance(stmt_expr, exp.Insert):
+        tbl = stmt_expr.this.find(exp.Table)
+    elif isinstance(stmt_expr, (exp.Merge, exp.Update, exp.Create)):
+        # MERGE/UPDATE/CREATE all carry the write target as `this` (a Table, possibly
+        # aliased / wrapped in a Schema for column lists).
+        tbl = stmt_expr.this if isinstance(stmt_expr.this, exp.Table) else stmt_expr.this.find(exp.Table)
+    elif isinstance(stmt_expr, exp.Select) and stmt_expr.args.get("into") is not None:
+        # Vertica SELECT ... INTO <newtable>: the target lives in the `into` clause.
+        tbl = stmt_expr.args["into"].find(exp.Table)
+    else:
+        tbl = stmt_expr.find(exp.Table)
     return (tbl.db, tbl.name)
+
+def _merge_update_sources(stmt_expr: exp.Expression) -> list:
+    """Tables a MERGE/UPDATE assignment may reference as lineage sources.
+
+    For MERGE that is the target (``this``) plus the ``USING`` relation; for UPDATE it is
+    the target plus the ``FROM`` + ``JOIN`` relations. The target is included so an
+    alias-qualified reference resolves, but edges into the target from itself are dropped
+    by the caller (``s_id == tgt_id``).
+    """
+    tables: list = []
+    if isinstance(stmt_expr, exp.Merge):
+        candidates = [stmt_expr.this, stmt_expr.args.get("using")]
+    else:  # exp.Update
+        candidates = [stmt_expr.this]
+        frm = stmt_expr.args.get("from")
+        if frm is not None:
+            candidates.append(frm.this)
+        candidates.extend(j.this for j in stmt_expr.args.get("joins") or [])
+    for c in candidates:
+        if isinstance(c, exp.Table):
+            tables.append(c)
+        elif c is not None:
+            tables.extend(c.find_all(exp.Table))
+    return tables
+
+def _resolve_ref(table_ref: str, col_name: str, sources: list) -> tuple | None:
+    """Resolve an (alias/table, column) reference against MERGE/UPDATE source tables."""
+    for t in sources:
+        if not table_ref or t.alias == table_ref or t.name == table_ref:
+            return (t.db, t.name, col_name)
+    return None
+
+def _build_merge_update_lineage(stmt: Statement, stmt_expr: exp.Expression,
+                                tschema: str, tname: str, tgt_id: str) -> StatementLineage:
+    """Column lineage for MERGE / UPDATE...FROM (no Select to feed sqlglot.lineage).
+
+    Each assignment (UPDATE SET ``col = expr`` and MERGE INSERT ``(cols) VALUES (exprs)``)
+    attributes the destination target column to every source column referenced in the
+    value expression.
+    """
+    sources = _merge_update_sources(stmt_expr)
+    column_edges, table_edges, seen_tables, out_cols = [], [], set(), []
+
+    def add(dst_col_name: str, value_expr: exp.Expression) -> None:
+        out_cols.append(dst_col_name)
+        dst_col = column_id(tschema, tname, dst_col_name)
+        for col in value_expr.find_all(exp.Column):
+            resolved = _resolve_ref(col.table, col.name, sources)
+            if resolved is None:
+                continue
+            sdb, sname, scol = resolved
+            s_id = table_id(sdb, sname)
+            if s_id == tgt_id:
+                continue
+            column_edges.append(ColumnEdge(
+                src_column_id=column_id(sdb, sname, scol),
+                dst_column_id=dst_col, statement_id=stmt.id))
+            if s_id not in seen_tables:
+                seen_tables.add(s_id)
+                table_edges.append(TableEdge(src_table_id=s_id, dst_table_id=tgt_id,
+                                             statement_id=stmt.id))
+
+    def process_set(eqs) -> None:
+        for eq in eqs:
+            if isinstance(eq, exp.EQ) and isinstance(eq.this, exp.Column):
+                add(eq.this.name, eq.expression)
+
+    if isinstance(stmt_expr, exp.Update):
+        process_set(stmt_expr.args.get("expressions") or [])
+    else:  # exp.Merge — walk each WHEN's THEN action
+        for when in stmt_expr.args.get("expressions") or []:
+            then = when.args.get("then")
+            if isinstance(then, exp.Update):
+                process_set(then.args.get("expressions") or [])
+            elif isinstance(then, exp.Insert):
+                cols = then.this
+                vals = then.expression
+                col_list = cols.expressions if isinstance(cols, exp.Tuple) else []
+                val_list = vals.expressions if isinstance(vals, exp.Tuple) else []
+                for c, v in zip(col_list, val_list):
+                    if isinstance(c, exp.Column):
+                        add(c.name, v)
+    return StatementLineage(target=(tschema, tname), table_edges=table_edges,
+                            column_edges=column_edges, output_columns=out_cols)
 
 def _select_of(stmt_expr: exp.Expression) -> exp.Select:
     return stmt_expr.find(exp.Select)
@@ -56,11 +150,16 @@ def _resolve_column_origin(tref: str, col_name: str, select: exp.Select) -> tupl
 def build_statement_lineage(stmt: Statement, qualified: exp.Expression) -> StatementLineage:
     tschema, tname = _target_table(qualified)
     tgt_id = table_id(tschema, tname)
-    # For UNION / UNION ALL the Insert's expression is a Union node, not a Select.
-    # sqlglot_lineage can accept a Union directly and will walk all branches.
-    # We still need a Select to enumerate output column names, so grab the first branch.
+    # MERGE / UPDATE...FROM have no Select to feed sqlglot.lineage; handle them directly.
+    if isinstance(qualified, (exp.Merge, exp.Update)):
+        return _build_merge_update_lineage(stmt, qualified, tschema, tname, tgt_id)
+    # For UNION / UNION ALL the body is a Union node, not a Select. sqlglot_lineage accepts
+    # a Union directly and walks all branches. We still need a Select to enumerate output
+    # column names, so grab the first branch. This applies to BOTH the INSERT...SELECT and
+    # the CTAS / CREATE VIEW (Create) paths — hence both are unwrapped to their body here.
     select = _select_of(qualified)
-    inner = qualified.args.get("expression") if isinstance(qualified, exp.Insert) else qualified
+    inner = (qualified.args.get("expression")
+             if isinstance(qualified, (exp.Insert, exp.Create)) else qualified)
     lineage_source = inner if isinstance(inner, exp.Union) else select
     out_cols = [p.alias_or_name for p in select.selects]
 

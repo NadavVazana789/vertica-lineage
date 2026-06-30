@@ -259,3 +259,63 @@ PHASE3B += [
          expected_sql_contains=("INTERPOLATE PREVIOUS VALUE",)),
 ]
 CASES += PHASE3B[-1:]
+
+# --- Phase 4: statement types & plumbing guard ---
+_ST = {("src_s", "orders_raw"): [("order_id", "INT", 1), ("amount", "INT", 2)],
+       ("dw", "tgt"): [("order_id", "INT", 1), ("amount", "INT", 2)]}
+# Two-source schema for the CTAS+UNION carry-over (mirrors Phase 2's _TWO shape).
+_ST_TWO = {("src_s", "orders_raw"): [("order_id", "INT", 1), ("amount", "INT", 2)],
+           ("src_s", "cust"): [("order_id", "INT", 1), ("region", "VARCHAR", 2)]}
+PHASE4: list[Case] = [
+    Case(id="ctas",
+         sql="CREATE TABLE dw.c AS SELECT order_id, amount FROM src_s.orders_raw",
+         schema=_ST, expected_columns=("order_id", "amount"),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.c.order_id"),
+                                   ("src_s.orders_raw.amount", "dw.c.amount")}),
+         expected_sql_contains=("CREATE TABLE dw.c AS",)),
+    Case(id="create_view",
+         sql="CREATE VIEW dw.v AS SELECT order_id FROM src_s.orders_raw",
+         schema=_ST, expected_columns=("order_id",),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.v.order_id")}),
+         expected_sql_contains=("CREATE VIEW dw.v AS",)),
+    # Carry-over #1: CTAS over a UNION ALL must contribute BOTH branches' edges (the
+    # Task 3 UNION fix was Insert-only; generalised here to the Create path too).
+    Case(id="ctas_union",
+         sql="CREATE TABLE dw.cu AS SELECT order_id FROM src_s.orders_raw "
+             "UNION ALL SELECT order_id FROM src_s.cust",
+         schema=_ST_TWO, expected_columns=("order_id",),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.cu.order_id"),
+                                   ("src_s.cust.order_id", "dw.cu.order_id")}),
+         expected_sql_contains=("UNION ALL",)),
+    Case(id="update_from",
+         sql="UPDATE dw.tgt SET amount = o.amount FROM src_s.orders_raw o "
+             "WHERE dw.tgt.order_id = o.order_id",
+         schema=_ST, expected_edges=frozenset({("src_s.orders_raw.amount", "dw.tgt.amount")}),
+         expected_sql_contains=("UPDATE dw.tgt SET", "FROM src_s.orders_raw AS o")),
+    # Brief's merge expected set lists src_s.orders_raw.amount->dw.tgt.amount twice (once
+    # from WHEN MATCHED UPDATE SET, once from WHEN NOT MATCHED INSERT); a frozenset dedups
+    # it. The deduped truth is the two distinct edges below.
+    Case(id="merge",
+         sql="MERGE INTO dw.tgt t USING src_s.orders_raw s ON t.order_id = s.order_id "
+             "WHEN MATCHED THEN UPDATE SET amount = s.amount "
+             "WHEN NOT MATCHED THEN INSERT (order_id, amount) VALUES (s.order_id, s.amount)",
+         schema=_ST, expected_edges=frozenset({("src_s.orders_raw.amount", "dw.tgt.amount"),
+                                               ("src_s.orders_raw.order_id", "dw.tgt.order_id")}),
+         expected_sql_contains=("MERGE INTO", "WHEN MATCHED THEN UPDATE SET",
+                                "WHEN NOT MATCHED THEN INSERT")),
+    # Carry-over #2: Vertica SELECT ... INTO <newtable> creates a table. sqlglot models it
+    # as exp.Select with an `into` arg (target = the INTO table).
+    Case(id="select_into",
+         sql="SELECT order_id, amount INTO dw.newt FROM src_s.orders_raw",
+         schema=_ST, expected_columns=("order_id", "amount"),
+         expected_edges=frozenset({("src_s.orders_raw.order_id", "dw.newt.order_id"),
+                                   ("src_s.orders_raw.amount", "dw.newt.amount")}),
+         expected_sql_contains=("INTO dw.newt",)),
+    Case(id="plumbing_create_projection",
+         sql="CREATE PROJECTION dw.p AS SELECT order_id FROM dw.tgt ORDER BY order_id",
+         expected_kind="plumbing"),
+    Case(id="plumbing_grant",
+         sql="GRANT SELECT ON dw.tgt TO analyst",
+         expected_kind="plumbing"),
+]
+CASES += PHASE4
