@@ -60,9 +60,48 @@ def test_tap_edge_highlights_target_ancestry(page, live_server):
       e.emit('tap');
     }}""")
     page.wait_for_function("window.__cy.elements('.dimmed').length > 0")
+    # nit 2: keep-set includes the tapped column's own table box (mirrors column test)
     lit_ok = page.evaluate(f"""() => {{
       const n = window.__cy.getElementById('{col}');
-      const keep = n.union(n.predecessors()).union(n.predecessors().parents());
+      const keep = n.union(n.predecessors()).union(n.union(n.predecessors()).parents());
       return keep.every(e => !e.hasClass('dimmed'));
     }}""")
     assert lit_ok is True
+    # nit 3: hop (or recreate) SQL still shows after the edge tap
+    page.wait_for_function(
+        "document.getElementById('sql-text').innerText.trim().length > 0")
+    assert page.inner_text("#sql-title").lower().startswith(("hop", "recreate"))
+
+
+def _tap_first_ancestor_col(page):
+    col = _first_col_with_ancestor(page)
+    page.evaluate(f"window.__cy.getElementById('{col}').emit('tap')")
+    page.wait_for_function("window.__cy.elements('.dimmed').length > 0")
+    return col
+
+
+def test_dimmed_elements_have_reduced_opacity(page, live_server):
+    _open_table(page, live_server)
+    _tap_first_ancestor_col(page)
+    # a dimmed element renders at the configured low opacity; a lit one at full.
+    dim_op = page.evaluate(
+        "parseFloat(window.__cy.elements('.dimmed')[0].style('opacity'))")
+    assert dim_op < 0.3
+    lit_op = page.evaluate("""() => {
+      const lit = window.__cy.elements().filter(e => !e.hasClass('dimmed'))[0];
+      return parseFloat(lit.style('opacity'));
+    }""")
+    assert lit_op > 0.8
+
+
+def test_highlight_works_in_dark_mode(page, live_server):
+    _open_table(page, live_server)
+    # Mark the current cy so we can detect when the dark-mode re-render replaces it.
+    page.evaluate("if (window.__cy) window.__cy._prev = true")
+    page.click("#theme-btn")  # toggle to dark; triggers async re-render
+    page.wait_for_function("document.body.classList.contains('dark')")
+    # Wait until the re-render has produced a NEW cy (without the _prev marker).
+    page.wait_for_function(
+        "window.__cy && !window.__cy._prev && window.__cy.nodes().length > 0")
+    _tap_first_ancestor_col(page)
+    assert page.evaluate("window.__cy.elements('.dimmed').length > 0")

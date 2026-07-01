@@ -15,7 +15,7 @@ export function highlightAncestors(cy, colId) {
   if (!cy) return;
   clearHighlight(cy);
   const node = cy.getElementById(colId);
-  if (!node || node.empty()) return; // unknown id -> nothing to do
+  if (node.empty()) return; // unknown id -> nothing to do
   let keep = node.union(node.predecessors());
   keep = keep.union(keep.parents());   // keep contributing table boxes lit
   cy.elements().not(keep).addClass("dimmed");
