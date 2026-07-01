@@ -51,7 +51,19 @@ def _emit(text: str, params: dict, origin: Origin, out: list, counter: list):
 
 def _collect_dag_file(path: Path, repo_root: Path, out: list, counter: list):
     rel = str(path.relative_to(repo_root))
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    # A single unparseable/undecodable .py (py2 leftover, stray edit, notebook-as-.py,
+    # non-UTF-8 bytes) must not crash the whole build now that DAG .py is the sole
+    # collection source. Flag it unresolved and keep going. SyntaxError covers bad
+    # syntax; ValueError covers UnicodeDecodeError/null bytes from read/parse.
+    try:
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError) as e:
+        out.append(RawSqlUnit(
+            sql="", origin=Origin(file=rel), seq=counter[0],
+            unresolved_reason=f"unparseable Python file: {rel}: {e}"))
+        counter[0] += 1
+        return
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call)
                 and getattr(node.func, "id", None) == "SQLExecuteQueryOperator"):
