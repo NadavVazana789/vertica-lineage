@@ -12,6 +12,7 @@ import { renderGraph, collapseGraph } from "./graph.js";
 import { buildCompound, typeMapFor } from "./compound.js";
 import { setSql } from "./sqlpanel.js";
 import { showMenu } from "./contextmenu.js";
+import { highlightAncestors } from "./highlight.js";
 
 async function showRecreate(colId) {
   setSql("Recreate: " + colId, "");
@@ -49,12 +50,13 @@ export async function showTableGraph(tableId, direction,
     focusTableId: tableId, typeById, expandableTables, expanded,
   });
 
-  renderGraph(document.getElementById("cy"), elements, {
+  const cy = renderGraph(document.getElementById("cy"), elements, {
     label: (n) => n.label,
     classer: (n) => n._classes || "",
     onNodeTap: (n) => {
       if (n.parent) {
         showRecreate(n.id);                 // tap a column -> its recreate SQL
+        highlightAncestors(cy, n.id);       // + dim non-ancestors of this column
       } else if (expandableTables.has(n.id)) {
         onToggleStaging(n.id);              // tap any table box with staging -> expand/collapse it
       }
@@ -72,6 +74,7 @@ export async function showTableGraph(tableId, direction,
       showMenu(oe ? oe.clientX : 120, oe ? oe.clientY : 120, items);
     },
     onEdgeTap: async (e) => {
+      highlightAncestors(cy, e.target);     // dim non-ancestors of the column this line points to
       // Prefer the per-hop SQL; if this line spans collapsed staging there is no
       // single hop, so fall back to the produced column's full recreate SQL.
       setSql(`Hop: ${e.source} → ${e.target}`, "");

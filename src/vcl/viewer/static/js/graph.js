@@ -1,4 +1,5 @@
 // src/vcl/viewer/static/js/graph.js
+import { clearHighlight } from "./highlight.js";
 let dagreRegistered = false;
 
 function ensureDagre() {
@@ -41,6 +42,8 @@ function buildStyle(dark) {
         "target-arrow-shape": "triangle", "curve-style": "bezier" } },
     { selector: "edge.swap", style: {
         "line-color": "#cc8833", "target-arrow-color": "#cc8833", "line-style": "dashed" } },
+    // Ancestor-focus: non-highlighted nodes/edges fade so the ancestry stands out.
+    { selector: ".dimmed", style: { "opacity": 0.12 } },
   ];
 }
 
@@ -75,6 +78,8 @@ export function renderGraph(container, data, { label, classer, onNodeTap, onEdge
   if (onNodeTap) cy.on("tap", "node", (ev) => onNodeTap(ev.target.data()));
   if (onEdgeTap) cy.on("tap", "edge", (ev) => onEdgeTap(ev.target.data()));
   if (onNodeCxtTap) cy.on("cxttap", "node", (ev) => onNodeCxtTap(ev.target.data(), ev));
+  // Tapping empty canvas (core tap: ev.target is the core itself) clears highlight.
+  cy.on("tap", (ev) => { if (ev.target === cy) clearHighlight(cy); });
   window.__cy = cy;
   return cy;
 }
