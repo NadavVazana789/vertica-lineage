@@ -18,6 +18,7 @@ examples/stress_demo/catalog.snapshot.json
 # Generated dialect_demo build artifacts (regenerate with examples/dialect_demo/generate.py)
 examples/dialect_demo/lineage.duckdb
 examples/dialect_demo/build_report.json
+examples/dialect_demo/report.json
 
 # SDD scratch
 .superpowers/

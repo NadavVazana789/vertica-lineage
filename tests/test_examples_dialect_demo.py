@@ -119,3 +119,18 @@ def test_stray_py_flagged_but_build_clean(tmp_path):
     assert "unparseable Python" in errs
     assert "broken_dag.py" in errs
     assert "bad_encoding_dag.py" in errs
+
+
+def test_committed_tree_matches_generator(tmp_path):
+    """The committed dags/sql/snapshot must equal a fresh regeneration."""
+    mod = _load_generate()
+    committed = GEN.parent
+    fresh = tmp_path / "fresh"
+    mod.generate(fresh)
+    for sub in ("dags", "sql"):
+        c = {p.name: p.read_bytes() for p in (committed / sub).iterdir() if p.is_file()}
+        f = {p.name: p.read_bytes() for p in (fresh / sub).iterdir() if p.is_file()}
+        assert c == f, f"committed {sub}/ differs from generator output — rerun generate.py"
+    assert (committed / "catalog.snapshot.json").read_bytes() == \
+           (fresh / "catalog.snapshot.json").read_bytes(), \
+           "committed catalog.snapshot.json is stale — rerun generate.py"
