@@ -85,3 +85,23 @@ def test_staging_swap_present(tmp_path):
         assert swaps >= 1
     finally:
         con.close()
+
+
+def test_full_catalog_scale_and_signature_lineage(tmp_path):
+    rc, out, report, mod = _build(tmp_path)
+    assert rc == 0
+    # "many DAGs": one dag_id per pipeline, ~28
+    dag_ids = {p.dag_id for p in mod.PIPELINES}
+    assert len(dag_ids) >= 24
+    r = ArtifactRepository(str(out))
+    try:
+        ids = {t["id"] for t in r.tables()}
+        # TIMESERIES gap-fill target inlines back to its source time series
+        assert "metrics.sensor_gap_filled" in ids
+        gap = r.get_recreate_sql("metrics.sensor_gap_filled.reading_val")
+        assert gap and "readings_raw" in gap.lower()
+        # MATCH funnel target present with lineage
+        assert "analytics.clickstream_funnel" in ids
+        assert r.get_recreate_sql("analytics.clickstream_funnel.match_id") is not None
+    finally:
+        r.close()

@@ -114,6 +114,343 @@ PIPELINES: list[Pipeline] = [
             "    RENAME TO {tgt_stg}, {tgt};"
         ),
     ),
+    # ---- iot / sensors ----
+    Pipeline(
+        dag_id="sensor_gap_fill", name="04_sensor_gap_fill", style="qualified",
+        roles={
+            "tgt": Table("metrics", "sensor_gap_filled",
+                         [("slice_ts", "TIMESTAMP"), ("reading_val", "NUMERIC")]),
+            "src": Table("iot", "readings_raw",
+                         [("reading_ts", "TIMESTAMP"), ("reading_val", "NUMERIC")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT slice_ts, TS_FIRST_VALUE(reading_val) AS reading_val\n"
+            "FROM {src}\n"
+            "TIMESERIES slice_ts AS '1 minute' OVER (ORDER BY reading_ts);"
+        ),
+    ),
+    Pipeline(
+        dag_id="sensor_interpolate", name="05_sensor_interpolate", style="split",
+        roles={
+            "tgt": Table("metrics", "sensor_joined",
+                         [("reading_ts", "TIMESTAMP"), ("reading_val", "NUMERIC"), ("threshold", "NUMERIC")]),
+            "src": Table("iot", "readings_raw",
+                         [("reading_ts", "TIMESTAMP"), ("reading_val", "NUMERIC")]),
+            "src2": Table("iot", "thresholds",
+                          [("threshold_ts", "TIMESTAMP"), ("threshold", "NUMERIC")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT r.reading_ts, r.reading_val, t.threshold\n"
+            "FROM {src} r\n"
+            "FULL OUTER JOIN {src2} t\n"
+            "  ON r.reading_ts INTERPOLATE PREVIOUS VALUE t.threshold_ts;"
+        ),
+    ),
+    Pipeline(
+        dag_id="sensor_dwell", name="06_sensor_dwell", style="qualified",
+        roles={
+            "tgt": Table("metrics", "sensor_dwell",
+                         [("reading_ts", "TIMESTAMP"), ("dwell_days", "INT")]),
+            "src": Table("iot", "readings_raw",
+                         [("reading_ts", "TIMESTAMP"), ("first_ts", "TIMESTAMP")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT reading_ts, DATEDIFF('day', first_ts, reading_ts) AS dwell_days\n"
+            "FROM {src};"
+        ),
+    ),
+    Pipeline(
+        dag_id="sensor_delta", name="07_sensor_delta", style="split",
+        roles={
+            "tgt": Table("metrics", "sensor_delta",
+                         [("reading_ts", "TIMESTAMP"), ("delta_val", "NUMERIC")]),
+            "src": Table("iot", "readings_raw",
+                         [("reading_ts", "TIMESTAMP"), ("reading_val", "NUMERIC")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT reading_ts,\n"
+            "       reading_val - LAG(reading_val) OVER (ORDER BY reading_ts) AS delta_val\n"
+            "FROM {src};"
+        ),
+    ),
+    # ---- web / clickstream ----
+    Pipeline(
+        dag_id="clickstream_funnel", name="08_clickstream_funnel", style="qualified",
+        roles={
+            "tgt": Table("analytics", "clickstream_funnel",
+                         [("user_id", "INT"), ("match_id", "INT")]),
+            "src": Table("web", "clicks",
+                         [("user_id", "INT"), ("event_ts", "TIMESTAMP"), ("page", "VARCHAR")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT user_id, MATCH_ID() AS match_id\n"
+            "FROM {src}\n"
+            "MATCH (PARTITION BY user_id ORDER BY event_ts\n"
+            "  DEFINE land AS page = 'landing', buy AS page = 'checkout'\n"
+            "  PATTERN p AS (land buy));"
+        ),
+    ),
+    Pipeline(
+        dag_id="clickstream_funnel_q", name="09_clickstream_funnel_q", style="split",
+        roles={
+            "tgt": Table("analytics", "clickstream_funnel_q",
+                         [("user_id", "INT"), ("event_name", "VARCHAR")]),
+            "src": Table("web", "clicks",
+                         [("user_id", "INT"), ("event_ts", "TIMESTAMP"), ("page", "VARCHAR")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT user_id, EVENT_NAME() AS event_name\n"
+            "FROM {src}\n"
+            "MATCH (PARTITION BY user_id ORDER BY event_ts\n"
+            "  DEFINE land AS page = 'landing', mid AS page = 'browse', buy AS page = 'checkout'\n"
+            "  PATTERN p AS (land mid* buy));"
+        ),
+    ),
+    Pipeline(
+        dag_id="top_pages", name="10_top_pages", style="qualified",
+        roles={
+            "tgt": Table("analytics", "top_pages",
+                         [("page", "VARCHAR"), ("hits", "BIGINT")]),
+            "src": Table("web", "page_hits_daily",
+                         [("page", "VARCHAR"), ("hits", "BIGINT")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT page, hits\n"
+            "FROM {src}\n"
+            "LIMIT 10 OVER (PARTITION BY page ORDER BY hits DESC);"
+        ),
+    ),
+    Pipeline(
+        dag_id="sessionize", name="11_sessionize", style="split",
+        roles={
+            "tgt": Table("analytics", "sessions",
+                         [("user_id", "INT"), ("event_ts", "TIMESTAMP"), ("seq", "INT")]),
+            "src": Table("web", "clicks",
+                         [("user_id", "INT"), ("event_ts", "TIMESTAMP")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT user_id, event_ts,\n"
+            "       ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY event_ts) AS seq\n"
+            "FROM {src};"
+        ),
+    ),
+    # ---- sales / orders ----
+    Pipeline(
+        dag_id="orders_merge", name="12_orders_merge", style="qualified",
+        roles={
+            "tgt": Table("sales", "orders",
+                         [("order_id", "INT"), ("customer_id", "INT"), ("amount", "NUMERIC"), ("country", "VARCHAR")]),
+            "src": Table("sales", "orders_delta",
+                         [("order_id", "INT"), ("amount", "NUMERIC")]),
+        },
+        sql_template=(
+            "MERGE INTO {tgt} t\n"
+            "USING (SELECT order_id, amount FROM {src}) s ON t.order_id = s.order_id\n"
+            "WHEN MATCHED THEN UPDATE SET amount = s.amount\n"
+            "WHEN NOT MATCHED THEN INSERT (order_id, amount) VALUES (s.order_id, s.amount);"
+        ),
+    ),
+    Pipeline(
+        dag_id="orders_enrich", name="13_orders_enrich", style="split",
+        roles={
+            "tgt": Table("sales", "orders",
+                         [("order_id", "INT"), ("country", "VARCHAR")]),
+            "src": Table("sales", "customers",
+                         [("customer_id", "INT"), ("country", "VARCHAR")]),
+        },
+        sql_template=(
+            "UPDATE {tgt} t\n"
+            "SET country = s.country\n"
+            "FROM (SELECT customer_id, country FROM {src}) s\n"
+            "WHERE t.order_id = s.customer_id;"
+        ),
+    ),
+    Pipeline(
+        dag_id="order_facts", name="14_order_facts", style="qualified",
+        roles={
+            "tgt": Table("sales", "order_facts",
+                         [("order_id", "INT"), ("customer_id", "INT"), ("amount", "NUMERIC")]),
+            "src": Table("sales", "orders",
+                         [("order_id", "INT"), ("customer_id", "INT"), ("amount", "NUMERIC")]),
+            "src2": Table("sales", "customers",
+                          [("customer_id", "INT"), ("country", "VARCHAR")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "WITH joined AS (\n"
+            "  SELECT o.order_id, o.customer_id, o.amount\n"
+            "  FROM {src} o JOIN {src2} c ON o.customer_id = c.customer_id)\n"
+            "SELECT order_id, customer_id, amount FROM joined;"
+        ),
+    ),
+    Pipeline(
+        dag_id="order_rank", name="15_order_rank", style="split",
+        roles={
+            "tgt": Table("sales", "order_rank",
+                         [("customer_id", "INT"), ("amount", "NUMERIC"), ("rnk", "INT")]),
+            "src": Table("sales", "orders",
+                         [("customer_id", "INT"), ("amount", "NUMERIC")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT customer_id, amount,\n"
+            "       RANK() OVER (PARTITION BY customer_id ORDER BY amount DESC) AS rnk\n"
+            "FROM {src};"
+        ),
+    ),
+    Pipeline(
+        dag_id="revenue_upsert", name="16_revenue_upsert", style="qualified",
+        roles={
+            "tgt": Table("sales", "revenue",
+                         [("customer_id", "INT"), ("revenue", "NUMERIC")]),
+            "tgt_stg": Table("sales", "revenue_stg",
+                             [("customer_id", "INT"), ("revenue", "NUMERIC")]),
+            "src": Table("sales", "order_facts",
+                         [("customer_id", "INT"), ("amount", "NUMERIC")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt_stg}\n"
+            "SELECT customer_id, SUM(amount) AS revenue\n"
+            "FROM {src} GROUP BY customer_id;\n\n"
+            "ALTER TABLE {tgt}, {tgt_stg}\n"
+            "    RENAME TO {tgt_stg}, {tgt};"
+        ),
+    ),
+    # ---- finance / marts ----
+    Pipeline(
+        dag_id="ledger_ctas", name="17_ledger_ctas", style="qualified",
+        roles={
+            "tgt": Table("finance", "ledger",
+                         [("account_id", "INT"), ("balance", "NUMERIC")]),
+            "src": Table("finance", "postings",
+                         [("account_id", "INT"), ("balance", "NUMERIC")]),
+        },
+        sql_template=(
+            "CREATE TABLE {tgt} AS\n"
+            "SELECT account_id, SUM(balance) AS balance\n"
+            "FROM {src} GROUP BY account_id;"
+        ),
+    ),
+    Pipeline(
+        dag_id="ledger_union", name="18_ledger_union", style="split",
+        roles={
+            "tgt": Table("finance", "all_postings",
+                         [("account_id", "INT"), ("amount", "NUMERIC")]),
+            "src": Table("finance", "postings_2023",
+                         [("account_id", "INT"), ("amount", "NUMERIC")]),
+            "src2": Table("finance", "postings_2024",
+                          [("account_id", "INT"), ("amount", "NUMERIC")]),
+        },
+        sql_template=(
+            "CREATE TABLE {tgt} AS\n"
+            "SELECT account_id, amount FROM {src}\n"
+            "UNION ALL\n"
+            "SELECT account_id, amount FROM {src2};"
+        ),
+    ),
+    Pipeline(
+        dag_id="trial_balance", name="19_trial_balance", style="qualified",
+        roles={
+            "tgt": Table("finance", "trial_balance",
+                         [("account_id", "INT"), ("balance", "NUMERIC")]),
+            "src": Table("finance", "ledger",
+                         [("account_id", "INT"), ("balance", "NUMERIC")]),
+        },
+        sql_template=(
+            "SELECT account_id, balance INTO {tgt}\n"
+            "FROM {src}\n"
+            "WHERE balance <> 0;"
+        ),
+    ),
+    Pipeline(
+        dag_id="account_consolidate", name="20_account_consolidate", style="split",
+        roles={
+            "tgt": Table("finance", "accounts",
+                         [("account_id", "INT"), ("name", "VARCHAR")]),
+            "src": Table("finance", "accounts_us",
+                         [("account_id", "INT"), ("name", "VARCHAR")]),
+            "src2": Table("finance", "accounts_eu",
+                          [("account_id", "INT"), ("name", "VARCHAR")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT account_id, name FROM {src}\n"
+            "UNION\n"
+            "SELECT account_id, name FROM {src2};"
+        ),
+    ),
+    Pipeline(
+        dag_id="fx_normalize", name="21_fx_normalize", style="qualified",
+        roles={
+            "tgt": Table("finance", "revenue_usd",
+                         [("customer_id", "INT"), ("revenue_usd", "NUMERIC")]),
+            "src": Table("sales", "revenue",
+                         [("customer_id", "INT"), ("revenue", "NUMERIC")]),
+            "src2": Table("finance", "fx_rates",
+                          [("rate", "NUMERIC")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT r.customer_id, r.revenue * f.rate AS revenue_usd\n"
+            "FROM {src} r CROSS JOIN {src2} f;"
+        ),
+    ),
+    Pipeline(
+        dag_id="daily_snapshot", name="22_daily_snapshot", style="split",
+        roles={
+            "tgt": Table("finance", "revenue_snapshot",
+                         [("customer_id", "INT"), ("revenue_usd", "NUMERIC"), ("ntile", "INT")]),
+            "src": Table("finance", "revenue_usd",
+                         [("customer_id", "INT"), ("revenue_usd", "NUMERIC")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT customer_id, revenue_usd,\n"
+            "       NTILE(4) OVER (ORDER BY revenue_usd DESC) AS ntile\n"
+            "FROM {src};"
+        ),
+    ),
+    Pipeline(
+        dag_id="customer_360", name="23_customer_360", style="qualified",
+        roles={
+            "tgt": Table("mart", "customer_360",
+                         [("customer_id", "INT"), ("country", "VARCHAR"), ("revenue_usd", "NUMERIC")]),
+            "src": Table("sales", "customers",
+                         [("customer_id", "INT"), ("country", "VARCHAR")]),
+            "src2": Table("finance", "revenue_usd",
+                          [("customer_id", "INT"), ("revenue_usd", "NUMERIC")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT c.customer_id, c.country, r.revenue_usd\n"
+            "FROM {src} c LEFT JOIN {src2} r ON c.customer_id = r.customer_id;"
+        ),
+    ),
+    Pipeline(
+        dag_id="cohort_ctas_union", name="24_cohort_ctas_union", style="split",
+        roles={
+            "tgt": Table("mart", "cohorts",
+                         [("customer_id", "INT"), ("cohort", "VARCHAR")]),
+            "src": Table("mart", "cohorts_new",
+                         [("customer_id", "INT"), ("cohort", "VARCHAR")]),
+            "src2": Table("mart", "cohorts_returning",
+                          [("customer_id", "INT"), ("cohort", "VARCHAR")]),
+        },
+        sql_template=(
+            "CREATE TABLE {tgt} AS\n"
+            "SELECT customer_id, cohort FROM {src}\n"
+            "UNION ALL\n"
+            "SELECT customer_id, cohort FROM {src2};"
+        ),
+    ),
 ]
 
 
