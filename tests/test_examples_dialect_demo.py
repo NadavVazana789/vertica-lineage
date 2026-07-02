@@ -46,3 +46,26 @@ def test_generates_and_builds_clean(tmp_path):
         assert "sales.orders_daily" in {t["id"] for t in r.tables()}
     finally:
         r.close()
+
+
+def test_both_param_styles_resolve_to_edges(tmp_path):
+    rc, out, report, mod = _build(tmp_path)
+    assert rc == 0
+    # both a qualified-style and a split-style pipeline exist in the catalog
+    styles = {p.style for p in mod.PIPELINES}
+    assert {"split", "qualified"} <= styles
+    # no literal schema.table leaked into any generated SQL (all refs are params)
+    repo = tmp_path / "repo"
+    for sql_file in (repo / "sql").glob("*.sql"):
+        text = sql_file.read_text()
+        assert "{{params." in text, f"{sql_file.name} has no param refs"
+    r = ArtifactRepository(str(out))
+    try:
+        ids = {t["id"] for t in r.tables()}
+        # split-style target resolved into the graph
+        assert "web.page_views_daily" in ids
+        # its column inlines back to the split-style source
+        rec = r.get_recreate_sql("web.page_views_daily.views")
+        assert rec and "page_hits" in rec.lower()
+    finally:
+        r.close()

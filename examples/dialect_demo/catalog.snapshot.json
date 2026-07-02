@@ -25,6 +25,30 @@
           "data_type": "NUMERIC",
           "ordinal": 2
         }
+      ],
+      "web.page_views_daily": [
+        {
+          "name": "view_date",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "views",
+          "data_type": "BIGINT",
+          "ordinal": 2
+        }
+      ],
+      "web.page_hits": [
+        {
+          "name": "view_date",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "hit_id",
+          "data_type": "BIGINT",
+          "ordinal": 2
+        }
       ]
     }
   }

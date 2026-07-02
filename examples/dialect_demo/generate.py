@@ -81,6 +81,21 @@ PIPELINES: list[Pipeline] = [
             "GROUP BY order_date;"
         ),
     ),
+    Pipeline(
+        dag_id="page_views_daily", name="02_page_views_daily", style="split",
+        roles={
+            "tgt": Table("web", "page_views_daily",
+                         [("view_date", "TIMESTAMP"), ("views", "BIGINT")]),
+            "src": Table("web", "page_hits",
+                         [("view_date", "TIMESTAMP"), ("hit_id", "BIGINT")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt}\n"
+            "SELECT view_date, COUNT(hit_id) AS views\n"
+            "FROM {src}\n"
+            "GROUP BY view_date;"
+        ),
+    ),
 ]
 
 
