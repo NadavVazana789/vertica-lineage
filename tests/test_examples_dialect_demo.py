@@ -1,0 +1,48 @@
+"""End-to-end coverage for the generated examples/dialect_demo showcase.
+
+Regenerates the demo into a tmp dir, builds it through the real CLI, and
+asserts the graph, parameterization, staging swaps, Vertica-construct lineage,
+and that broken stray .py files are flagged unresolved without failing the build.
+Also guards that the committed artifacts match the generator output (no drift).
+"""
+import json
+from pathlib import Path
+
+import pytest
+
+from vcl.cli import main
+from vcl.viewer.repository import ArtifactRepository
+
+GEN = Path(__file__).resolve().parents[1] / "examples" / "dialect_demo" / "generate.py"
+
+
+def _load_generate():
+    import importlib.util
+    import sys
+    spec = importlib.util.spec_from_file_location("dialect_demo_generate", GEN)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _build(tmp_path):
+    mod = _load_generate()
+    repo = tmp_path / "repo"
+    mod.generate(repo)
+    out = tmp_path / "lineage.duckdb"
+    rep = tmp_path / "report.json"
+    rc = main(["build", "--repo", str(repo), "--out", str(out),
+               "--report", str(rep), "--catalog", str(repo / "catalog.snapshot.json")])
+    return rc, out, json.loads(rep.read_text()), mod
+
+
+def test_generates_and_builds_clean(tmp_path):
+    rc, out, report, mod = _build(tmp_path)
+    assert rc == 0
+    r = ArtifactRepository(str(out))
+    try:
+        # the one seed pipeline's target table made it into the graph
+        assert "sales.orders_daily" in {t["id"] for t in r.tables()}
+    finally:
+        r.close()

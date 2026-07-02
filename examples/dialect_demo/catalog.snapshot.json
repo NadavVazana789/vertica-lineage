@@ -1,0 +1,31 @@
+{
+  "catalog_snapshot": {
+    "version": 1,
+    "tables": {
+      "sales.orders_daily": [
+        {
+          "name": "order_date",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "amount",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "sales.orders_raw": [
+        {
+          "name": "order_date",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "amount",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ]
+    }
+  }
+}
