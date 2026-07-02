@@ -66,8 +66,12 @@ def assemble(repo_root: str, resolver: SchemaResolver):
                 if table_id(src_tbl.db, src_tbl.name) == tgt_id:
                     graph.tables[tgt_id].self_ref = True
                     break
-        # Pre-compute hop_sql for all output columns to avoid duplicate computation
-        out_hop = {col: hop_sql(qualified, col) for col in lin.output_columns}
+        # Pre-compute hop_sql for all output columns to avoid duplicate computation.
+        # MERGE / UPDATE...FROM carry no Select for hop_sql to slice, so their
+        # lineage builder supplies the recreate SQL directly (output_hop_sql).
+        out_hop = {col: (lin.output_hop_sql[col] if col in lin.output_hop_sql
+                         else hop_sql(qualified, col))
+                   for col in lin.output_columns}
         for te in lin.table_edges:
             _ensure_table(graph, te.src_table_id)
             graph.table_edges.append(te)
