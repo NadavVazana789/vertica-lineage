@@ -69,3 +69,19 @@ def test_both_param_styles_resolve_to_edges(tmp_path):
         assert rec and "page_hits" in rec.lower()
     finally:
         r.close()
+
+
+def test_staging_swap_present(tmp_path):
+    import duckdb
+    rc, out, report, mod = _build(tmp_path)
+    assert rc == 0
+    con = duckdb.connect(str(out), read_only=True)
+    try:
+        stg = con.execute(
+            "SELECT is_staging FROM tables WHERE id='sales.customers_stg'").fetchone()
+        assert stg and stg[0] is True
+        swaps = con.execute(
+            "SELECT count(*) FROM table_edges WHERE transform_kind='swap'").fetchone()[0]
+        assert swaps >= 1
+    finally:
+        con.close()

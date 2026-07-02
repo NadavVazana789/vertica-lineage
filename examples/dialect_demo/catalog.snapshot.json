@@ -49,6 +49,57 @@
           "data_type": "BIGINT",
           "ordinal": 2
         }
+      ],
+      "sales.customers": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "full_name",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        },
+        {
+          "name": "country",
+          "data_type": "VARCHAR",
+          "ordinal": 3
+        }
+      ],
+      "sales.customers_stg": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "full_name",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        },
+        {
+          "name": "country",
+          "data_type": "VARCHAR",
+          "ordinal": 3
+        }
+      ],
+      "sales.customers_raw": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "full_name",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        },
+        {
+          "name": "country",
+          "data_type": "VARCHAR",
+          "ordinal": 3
+        }
       ]
     }
   }

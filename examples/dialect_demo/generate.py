@@ -96,6 +96,24 @@ PIPELINES: list[Pipeline] = [
             "GROUP BY view_date;"
         ),
     ),
+    Pipeline(
+        dag_id="customers_upsert", name="03_customers_upsert", style="split",
+        roles={
+            "tgt": Table("sales", "customers",
+                         [("customer_id", "INT"), ("full_name", "VARCHAR"), ("country", "VARCHAR")]),
+            "tgt_stg": Table("sales", "customers_stg",
+                             [("customer_id", "INT"), ("full_name", "VARCHAR"), ("country", "VARCHAR")]),
+            "src": Table("sales", "customers_raw",
+                         [("customer_id", "INT"), ("full_name", "VARCHAR"), ("country", "VARCHAR")]),
+        },
+        sql_template=(
+            "INSERT INTO {tgt_stg}\n"
+            "SELECT customer_id, full_name, country\n"
+            "FROM {src};\n\n"
+            "ALTER TABLE {tgt}, {tgt_stg}\n"
+            "    RENAME TO {tgt_stg}, {tgt};"
+        ),
+    ),
 ]
 
 
