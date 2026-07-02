@@ -105,3 +105,17 @@ def test_full_catalog_scale_and_signature_lineage(tmp_path):
         assert r.get_recreate_sql("analytics.clickstream_funnel.match_id") is not None
     finally:
         r.close()
+
+
+def test_stray_py_flagged_but_build_clean(tmp_path):
+    rc, out, report, mod = _build(tmp_path)
+    assert rc == 0                                   # broken .py do NOT fail the build
+    repo = tmp_path / "repo"
+    # benign non-DAG files exist and were ignored (build still rc=0, no crash)
+    assert (repo / "dags" / "_helpers.py").exists()
+    assert (repo / "dags" / "config.py").exists()
+    # both broken files are flagged unresolved with a clear reason
+    errs = " ".join(u.get("error", "") for u in report["unresolved"])
+    assert "unparseable Python" in errs
+    assert "broken_dag.py" in errs
+    assert "bad_encoding_dag.py" in errs

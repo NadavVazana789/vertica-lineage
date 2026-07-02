@@ -1,0 +1,2 @@
+DEFAULT_RETRIES = 3
+OWNER = 'data-eng'

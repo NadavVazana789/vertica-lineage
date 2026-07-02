@@ -451,7 +451,34 @@ PIPELINES: list[Pipeline] = [
             "SELECT customer_id, cohort FROM {src2};"
         ),
     ),
+    # ---- plumbing (no-crash guard): no data-flow lineage, build stays rc=0 ----
+    Pipeline(
+        dag_id="create_projection", name="25_create_projection", style="qualified",
+        roles={"tgt": Table("dba", "orders_proj", [("order_id", "INT")]),
+               "src": Table("sales", "orders", [("order_id", "INT")])},
+        sql_template="CREATE PROJECTION {tgt} AS SELECT order_id FROM {src};",
+    ),
+    Pipeline(
+        dag_id="grant_select", name="26_grant_select", style="qualified",
+        roles={"tgt": Table("sales", "orders", [("order_id", "INT")])},
+        sql_template="GRANT SELECT ON {tgt} TO reporting;",
+    ),
 ]
+
+
+STRAY_PY: dict[str, bytes] = {
+    "__init__.py": b"",
+    "_helpers.py": (
+        b"# non-DAG helper module; the DAG-only collector must ignore this.\n"
+        b"def target_table(env: str) -> str:\n"
+        b"    return f'{env}_sales.orders'\n"
+    ),
+    "config.py": b"DEFAULT_RETRIES = 3\nOWNER = 'data-eng'\n",
+    # deliberately broken: a SyntaxError -> flagged 'unparseable Python file', build stays rc=0
+    "broken_dag.py": b"def oops(:\n    pass\n",
+    # deliberately undecodable: non-UTF-8 bytes -> UnicodeDecodeError -> same guard
+    "bad_encoding_dag.py": b"\xff\xfe\x00 not utf-8 \x80\x81\n",
+}
 
 
 def _snapshot(pipelines: list[Pipeline]) -> dict:
@@ -475,6 +502,8 @@ def generate(root: Path) -> None:
         sql, params = render_pipeline(p)
         (root / "sql" / f"{p.name}.sql").write_text(sql + "\n", encoding="utf-8")
         (root / "dags" / f"{p.name}.py").write_text(dag_source(p, params), encoding="utf-8")
+    for fname, data in STRAY_PY.items():
+        (root / "dags" / fname).write_bytes(data)
     (root / "catalog.snapshot.json").write_text(
         json.dumps(_snapshot(PIPELINES), indent=2), encoding="utf-8")
     print(f"generated {len(PIPELINES)} pipelines under {root}")

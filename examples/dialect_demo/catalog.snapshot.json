@@ -548,6 +548,13 @@
           "data_type": "VARCHAR",
           "ordinal": 2
         }
+      ],
+      "dba.orders_proj": [
+        {
+          "name": "order_id",
+          "data_type": "INT",
+          "ordinal": 1
+        }
       ]
     }
   }
