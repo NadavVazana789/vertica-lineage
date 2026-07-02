@@ -10,6 +10,10 @@ class StatementLineage:
     table_edges: list = field(default_factory=list)
     column_edges: list = field(default_factory=list)
     output_columns: list = field(default_factory=list)
+    # dst column name -> recreate SQL, populated for MERGE/UPDATE which have no
+    # Select for hop_sql to slice (see _build_merge_update_lineage). Empty for
+    # Select-based statements, where assemble derives hop_sql from the Select.
+    output_hop_sql: dict = field(default_factory=dict)
 
 def _target_table(stmt_expr: exp.Expression) -> tuple:
     if isinstance(stmt_expr, exp.Insert):
@@ -40,8 +44,11 @@ def _merge_update_sources(stmt_expr: exp.Expression) -> list:
         candidates = [stmt_expr.this]
         frm = stmt_expr.args.get("from")
         if frm is not None:
-            candidates.append(frm.this)
-        candidates.extend(j.this for j in stmt_expr.args.get("joins") or [])
+            # JOINed tables nest INSIDE the from node (from.this.joins) for the
+            # Vertica UPDATE...FROM shape, not in top-level args["joins"]; pass the
+            # whole from node so find_all() picks up every source table.
+            candidates.append(frm)
+        candidates.extend(stmt_expr.args.get("joins") or [])
     for c in candidates:
         if isinstance(c, exp.Table):
             tables.append(c)
@@ -56,6 +63,42 @@ def _resolve_ref(table_ref: str, col_name: str, sources: list) -> tuple | None:
             return (t.db, t.name, col_name)
     return None
 
+
+def _find_source(sdb: str, sname: str, sources: list):
+    """The source Table expr for a resolved (db, name), for FROM-clause synthesis."""
+    for t in sources:
+        if t.db == sdb and t.name == sname:
+            return t
+    return None
+
+
+def _synth_hop_sql(dst_col: str, value_expr: exp.Expression, tables: list) -> str:
+    """Recreate SQL for a MERGE/UPDATE output column: project the assigned value
+    expression from the source tables it reads. MERGE/UPDATE carry no Select, so
+    this is what hop_sql would have produced for a Select-based statement.
+
+    Guarantees no dangling alias: any qualifier that did not resolve to a source in
+    ``tables`` (e.g. the target self-ref, or a subquery-source MERGE alias that
+    ``_resolve_ref`` cannot map to base tables) is stripped from the projection,
+    while resolved sources keep their qualifier and appear in FROM. So a mixed
+    ``t.amount + s.amount`` keeps ``s.amount`` + ``FROM ... AS s`` and drops only ``t``.
+    """
+    from_aliases = {(t.alias or t.name) for t in tables}
+    proj_expr = value_expr.copy()
+    for c in proj_expr.find_all(exp.Column):
+        if c.table and c.table not in from_aliases:
+            c.set("table", None)   # unresolved qualifier -> strip so it can't dangle
+
+    alias = exp.to_identifier(dst_col).sql(dialect="vertica")
+    sql = f"SELECT {proj_expr.sql(dialect='vertica')} AS {alias}"
+    if tables:
+        from_parts = []
+        for t in tables:
+            fq = f"{t.db}.{t.name}" if t.db else t.name
+            from_parts.append(f"{fq} AS {t.alias}" if t.alias else fq)
+        sql += " FROM " + ", ".join(from_parts)
+    return sql
+
 def _build_merge_update_lineage(stmt: Statement, stmt_expr: exp.Expression,
                                 tschema: str, tname: str, tgt_id: str) -> StatementLineage:
     """Column lineage for MERGE / UPDATE...FROM (no Select to feed sqlglot.lineage).
@@ -66,10 +109,12 @@ def _build_merge_update_lineage(stmt: Statement, stmt_expr: exp.Expression,
     """
     sources = _merge_update_sources(stmt_expr)
     column_edges, table_edges, seen_tables, out_cols = [], [], set(), []
+    output_hop_sql: dict = {}
 
     def add(dst_col_name: str, value_expr: exp.Expression) -> None:
         out_cols.append(dst_col_name)
         dst_col = column_id(tschema, tname, dst_col_name)
+        referenced: dict = {}   # (db, name) -> source Table expr read by this value
         for col in value_expr.find_all(exp.Column):
             resolved = _resolve_ref(col.table, col.name, sources)
             if resolved is None:
@@ -85,6 +130,15 @@ def _build_merge_update_lineage(stmt: Statement, stmt_expr: exp.Expression,
                 seen_tables.add(s_id)
                 table_edges.append(TableEdge(src_table_id=s_id, dst_table_id=tgt_id,
                                              statement_id=stmt.id))
+            src_tbl = _find_source(sdb, sname, sources)
+            if src_tbl is not None:
+                referenced[(sdb, sname)] = src_tbl
+        # A MERGE that sets the same dst col in both WHEN MATCHED UPDATE and
+        # WHEN NOT MATCHED INSERT calls add() twice for it; last write wins here
+        # (edges from both branches are still recorded). Fine when the two value
+        # exprs agree, which is the normal upsert shape.
+        output_hop_sql[dst_col_name] = _synth_hop_sql(
+            dst_col_name, value_expr, list(referenced.values()))
 
     def process_set(eqs) -> None:
         for eq in eqs:
@@ -107,7 +161,8 @@ def _build_merge_update_lineage(stmt: Statement, stmt_expr: exp.Expression,
                     if isinstance(c, exp.Column):
                         add(c.name, v)
     return StatementLineage(target=(tschema, tname), table_edges=table_edges,
-                            column_edges=column_edges, output_columns=out_cols)
+                            column_edges=column_edges, output_columns=out_cols,
+                            output_hop_sql=output_hop_sql)
 
 def _select_of(stmt_expr: exp.Expression) -> exp.Select:
     return stmt_expr.find(exp.Select)
