@@ -44,8 +44,11 @@ def _merge_update_sources(stmt_expr: exp.Expression) -> list:
         candidates = [stmt_expr.this]
         frm = stmt_expr.args.get("from")
         if frm is not None:
-            candidates.append(frm.this)
-        candidates.extend(j.this for j in stmt_expr.args.get("joins") or [])
+            # JOINed tables nest INSIDE the from node (from.this.joins) for the
+            # Vertica UPDATE...FROM shape, not in top-level args["joins"]; pass the
+            # whole from node so find_all() picks up every source table.
+            candidates.append(frm)
+        candidates.extend(stmt_expr.args.get("joins") or [])
     for c in candidates:
         if isinstance(c, exp.Table):
             tables.append(c)
@@ -73,14 +76,29 @@ def _synth_hop_sql(dst_col: str, value_expr: exp.Expression, tables: list) -> st
     """Recreate SQL for a MERGE/UPDATE output column: project the assigned value
     expression from the source tables it reads. MERGE/UPDATE carry no Select, so
     this is what hop_sql would have produced for a Select-based statement.
+
+    Guarantees no dangling alias: if the value references a qualifier that did not
+    resolve to a source in ``tables`` (e.g. a subquery-source MERGE alias, which
+    ``_resolve_ref`` cannot map to base tables), the table qualifiers are stripped
+    and the FROM is dropped rather than emitting SQL that names an undefined alias.
     """
-    proj = f"{value_expr.sql(dialect='vertica')} AS {dst_col}"
-    from_parts = []
-    for t in tables:
-        fq = f"{t.db}.{t.name}" if t.db else t.name
-        from_parts.append(f"{fq} AS {t.alias}" if t.alias else fq)
-    sql = f"SELECT {proj}"
-    if from_parts:
+    from_aliases = {(t.alias or t.name) for t in tables}
+    used = {c.table for c in value_expr.find_all(exp.Column) if c.table}
+    covered = used <= from_aliases
+
+    proj_expr = value_expr
+    if not covered:
+        proj_expr = value_expr.copy()
+        for c in proj_expr.find_all(exp.Column):
+            c.set("table", None)
+
+    alias = exp.to_identifier(dst_col).sql(dialect="vertica")
+    sql = f"SELECT {proj_expr.sql(dialect='vertica')} AS {alias}"
+    if covered and tables:
+        from_parts = []
+        for t in tables:
+            fq = f"{t.db}.{t.name}" if t.db else t.name
+            from_parts.append(f"{fq} AS {t.alias}" if t.alias else fq)
         sql += " FROM " + ", ".join(from_parts)
     return sql
 
@@ -118,6 +136,10 @@ def _build_merge_update_lineage(stmt: Statement, stmt_expr: exp.Expression,
             src_tbl = _find_source(sdb, sname, sources)
             if src_tbl is not None:
                 referenced[(sdb, sname)] = src_tbl
+        # A MERGE that sets the same dst col in both WHEN MATCHED UPDATE and
+        # WHEN NOT MATCHED INSERT calls add() twice for it; last write wins here
+        # (edges from both branches are still recorded). Fine when the two value
+        # exprs agree, which is the normal upsert shape.
         output_hop_sql[dst_col_name] = _synth_hop_sql(
             dst_col_name, value_expr, list(referenced.values()))
 

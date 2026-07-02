@@ -10,8 +10,22 @@ uncaught out of assemble() and crashed the whole build. Subquery sources
 import json
 
 import duckdb
+import sqlglot
+from sqlglot import exp
 
+import vcl.sql.dialect  # noqa: F401 — registers "vertica" dialect
 from vcl.cli import main
+
+
+def _no_dangling_alias(recreate_sql: str) -> bool:
+    """Every column's table-qualifier in the recreate SQL is a defined table or
+    CTE alias — i.e. the synthesized SQL never references an undefined alias.
+    """
+    tree = sqlglot.parse_one(recreate_sql, read="vertica")
+    defined = {c.alias for c in tree.find_all(exp.CTE)}
+    defined |= {t.alias or t.name for t in tree.find_all(exp.Table)}
+    used = {c.table for c in tree.find_all(exp.Column) if c.table}
+    return used <= defined
 
 _SNAP = {
     "catalog_snapshot": {
@@ -93,5 +107,49 @@ def test_bare_table_update_from_builds_with_lineage(tmp_path):
         rec = con.execute(
             "SELECT recreate_sql FROM columns WHERE id='dw.orders.country'").fetchone()
         assert rec and rec[0] and "customers" in rec[0].lower()
+    finally:
+        con.close()
+
+
+def test_multi_table_update_from_join_attributes_all_sources(tmp_path):
+    # UPDATE...FROM with a JOIN: both source tables must contribute lineage, and
+    # the recreate SQL must not reference an undefined alias (the join table is
+    # nested inside the `from` node, not top-level `joins`).
+    sql = (
+        "UPDATE dw.orders t SET amount = s.amount + c.customer_id "
+        "FROM src.orders_delta s JOIN src.customers c ON s.order_id = c.customer_id "
+        "WHERE t.order_id = s.order_id;"
+    )
+    rc, out = _build(tmp_path, sql)
+    assert rc == 0
+    con = duckdb.connect(str(out), read_only=True)
+    try:
+        assert _edge(con, "src.orders_delta.amount", "dw.orders.amount") >= 1
+        assert _edge(con, "src.customers.customer_id", "dw.orders.amount") >= 1
+        rec = con.execute(
+            "SELECT recreate_sql FROM columns WHERE id='dw.orders.amount'").fetchone()
+        assert rec and rec[0]
+        assert _no_dangling_alias(rec[0]), rec[0]
+    finally:
+        con.close()
+
+
+def test_subquery_source_merge_recreate_has_no_dangling_alias(tmp_path):
+    # A subquery-source MERGE can't resolve the subquery alias to base tables;
+    # the recreate SQL must still not reference an undefined alias.
+    sql = (
+        "MERGE INTO dw.orders t "
+        "USING (SELECT order_id, amount FROM src.orders_delta) s "
+        "ON t.order_id = s.order_id "
+        "WHEN MATCHED THEN UPDATE SET amount = s.amount;"
+    )
+    rc, out = _build(tmp_path, sql)
+    assert rc == 0
+    con = duckdb.connect(str(out), read_only=True)
+    try:
+        rec = con.execute(
+            "SELECT recreate_sql FROM columns WHERE id='dw.orders.amount'").fetchone()
+        assert rec and rec[0]
+        assert _no_dangling_alias(rec[0]), rec[0]
     finally:
         con.close()
