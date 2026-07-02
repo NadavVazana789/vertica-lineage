@@ -134,6 +134,28 @@ def test_multi_table_update_from_join_attributes_all_sources(tmp_path):
         con.close()
 
 
+def test_accumulator_update_keeps_resolved_source_in_recreate(tmp_path):
+    # SET amount = t.amount + s.amount: the target self-ref (t) is dropped, but the
+    # resolved source (s -> src.orders_delta) must be preserved in the recreate SQL
+    # with its FROM — only the unresolved qualifier is stripped, not all of them.
+    sql = (
+        "UPDATE dw.orders t SET amount = t.amount + s.amount "
+        "FROM src.orders_delta s WHERE t.order_id = s.order_id;"
+    )
+    rc, out = _build(tmp_path, sql)
+    assert rc == 0
+    con = duckdb.connect(str(out), read_only=True)
+    try:
+        assert _edge(con, "src.orders_delta.amount", "dw.orders.amount") >= 1
+        rec = con.execute(
+            "SELECT recreate_sql FROM columns WHERE id='dw.orders.amount'").fetchone()
+        assert rec and rec[0]
+        assert _no_dangling_alias(rec[0]), rec[0]
+        assert "orders_delta" in rec[0].lower()      # resolved source preserved
+    finally:
+        con.close()
+
+
 def test_subquery_source_merge_recreate_has_no_dangling_alias(tmp_path):
     # A subquery-source MERGE can't resolve the subquery alias to base tables;
     # the recreate SQL must still not reference an undefined alias.

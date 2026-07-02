@@ -77,24 +77,21 @@ def _synth_hop_sql(dst_col: str, value_expr: exp.Expression, tables: list) -> st
     expression from the source tables it reads. MERGE/UPDATE carry no Select, so
     this is what hop_sql would have produced for a Select-based statement.
 
-    Guarantees no dangling alias: if the value references a qualifier that did not
-    resolve to a source in ``tables`` (e.g. a subquery-source MERGE alias, which
-    ``_resolve_ref`` cannot map to base tables), the table qualifiers are stripped
-    and the FROM is dropped rather than emitting SQL that names an undefined alias.
+    Guarantees no dangling alias: any qualifier that did not resolve to a source in
+    ``tables`` (e.g. the target self-ref, or a subquery-source MERGE alias that
+    ``_resolve_ref`` cannot map to base tables) is stripped from the projection,
+    while resolved sources keep their qualifier and appear in FROM. So a mixed
+    ``t.amount + s.amount`` keeps ``s.amount`` + ``FROM ... AS s`` and drops only ``t``.
     """
     from_aliases = {(t.alias or t.name) for t in tables}
-    used = {c.table for c in value_expr.find_all(exp.Column) if c.table}
-    covered = used <= from_aliases
-
-    proj_expr = value_expr
-    if not covered:
-        proj_expr = value_expr.copy()
-        for c in proj_expr.find_all(exp.Column):
-            c.set("table", None)
+    proj_expr = value_expr.copy()
+    for c in proj_expr.find_all(exp.Column):
+        if c.table and c.table not in from_aliases:
+            c.set("table", None)   # unresolved qualifier -> strip so it can't dangle
 
     alias = exp.to_identifier(dst_col).sql(dialect="vertica")
     sql = f"SELECT {proj_expr.sql(dialect='vertica')} AS {alias}"
-    if covered and tables:
+    if tables:
         from_parts = []
         for t in tables:
             fq = f"{t.db}.{t.name}" if t.db else t.name
