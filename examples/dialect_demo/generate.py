@@ -253,7 +253,7 @@ PIPELINES: list[Pipeline] = [
         },
         sql_template=(
             "MERGE INTO {tgt} t\n"
-            "USING (SELECT order_id, amount FROM {src}) s ON t.order_id = s.order_id\n"
+            "USING {src} s ON t.order_id = s.order_id\n"
             "WHEN MATCHED THEN UPDATE SET amount = s.amount\n"
             "WHEN NOT MATCHED THEN INSERT (order_id, amount) VALUES (s.order_id, s.amount);"
         ),
@@ -269,7 +269,7 @@ PIPELINES: list[Pipeline] = [
         sql_template=(
             "UPDATE {tgt} t\n"
             "SET country = s.country\n"
-            "FROM (SELECT customer_id, country FROM {src}) s\n"
+            "FROM {src} s\n"
             "WHERE t.order_id = s.customer_id;"
         ),
     ),
