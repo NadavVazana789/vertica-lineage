@@ -6,9 +6,8 @@ and that broken stray .py files are flagged unresolved without failing the build
 Also guards that the committed artifacts match the generator output (no drift).
 """
 import json
+import re
 from pathlib import Path
-
-import pytest
 
 from vcl.cli import main
 from vcl.viewer.repository import ArtifactRepository
@@ -59,6 +58,9 @@ def test_both_param_styles_resolve_to_edges(tmp_path):
     for sql_file in (repo / "sql").glob("*.sql"):
         text = sql_file.read_text()
         assert "{{params." in text, f"{sql_file.name} has no param refs"
+        stripped = re.sub(r"\{\{params\.[^}]+\}\}", "", text)
+        leaked = re.search(r"\b(sales|web|finance|metrics|iot|analytics|mart|dba)\.\w+", stripped)
+        assert leaked is None, f"{sql_file.name} has a literal schema.table: {leaked.group(0)}"
     r = ArtifactRepository(str(out))
     try:
         ids = {t["id"] for t in r.tables()}

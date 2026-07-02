@@ -12,7 +12,7 @@ Regenerate + build + serve (from project root):
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -482,6 +482,10 @@ STRAY_PY: dict[str, bytes] = {
 
 
 def _snapshot(pipelines: list[Pipeline]) -> dict:
+    # First-occurrence contract: when a table appears in multiple pipelines, only
+    # the FIRST occurrence's column list is used. That first occurrence must therefore
+    # declare the SUPERSET of all columns any later pipeline reads from it (e.g.
+    # sales.orders in orders_merge lists customer_id/country for orders_enrich).
     tables: dict[str, list[dict]] = {}
     for p in pipelines:
         for tbl in p.roles.values():
