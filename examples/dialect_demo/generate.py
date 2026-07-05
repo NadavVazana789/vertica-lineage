@@ -502,14 +502,17 @@ def generate(root: Path) -> None:
     root = Path(root)
     (root / "dags").mkdir(parents=True, exist_ok=True)
     (root / "sql").mkdir(parents=True, exist_ok=True)
+    # newline="\n" forces LF on every OS so the byte-for-byte drift guard holds
+    # cross-platform (Path.write_text defaults to os.linesep, i.e. CRLF on Windows).
+    # STRAY_PY is written via write_bytes below and is already LF.
     for p in PIPELINES:
         sql, params = render_pipeline(p)
-        (root / "sql" / f"{p.name}.sql").write_text(sql + "\n", encoding="utf-8")
-        (root / "dags" / f"{p.name}.py").write_text(dag_source(p, params), encoding="utf-8")
+        (root / "sql" / f"{p.name}.sql").write_text(sql + "\n", encoding="utf-8", newline="\n")
+        (root / "dags" / f"{p.name}.py").write_text(dag_source(p, params), encoding="utf-8", newline="\n")
     for fname, data in STRAY_PY.items():
         (root / "dags" / fname).write_bytes(data)
     (root / "catalog.snapshot.json").write_text(
-        json.dumps(_snapshot(PIPELINES), indent=2), encoding="utf-8")
+        json.dumps(_snapshot(PIPELINES), indent=2), encoding="utf-8", newline="\n")
     print(f"generated {len(PIPELINES)} pipelines under {root}")
 
 
