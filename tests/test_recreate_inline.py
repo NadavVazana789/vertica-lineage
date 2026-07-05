@@ -1,7 +1,7 @@
 import sqlglot
 import vcl.sql.dialect  # noqa: F401 — registers "vertica" dialect
 from sqlglot import exp
-from vcl.recreate import inline_sql, Hop
+from vcl.recreate import inline_sql, hop_sql, Hop
 
 
 def _cte_aliases(sql: str) -> list[str]:
@@ -83,6 +83,71 @@ def test_inline_disambiguates_same_table_name_across_schemas():
     assert len(aliases) == len(set(aliases)), f"colliding CTE aliases: {aliases}"
     # the chain is not collapsed: the leaf source table is still referenced
     assert "src.t" in out.lower()
+
+
+def test_hop_sql_union_keeps_all_branches():
+    # INSERT ... SELECT ... UNION ALL SELECT ...: lineage edges include every
+    # branch's source, so the recreate hop_sql must too — not just the first branch.
+    stmt = sqlglot.parse_one(
+        "INSERT INTO dw.u SELECT order_id FROM src.a "
+        "UNION ALL SELECT order_id FROM src.b",
+        read="vertica")
+    out = hop_sql(stmt, "order_id")
+
+    sqlglot.parse_one(out, read="vertica")  # valid SQL — raises if not
+    low = out.lower()
+    assert "src.a" in low and "src.b" in low, (
+        f"UNION recreate dropped a branch (edges keep both): {out}")
+    assert "union" in low, f"UNION structure lost: {out}"
+
+
+def test_hop_sql_union_slices_matching_position_in_each_branch():
+    # Branch column names differ; UNION aligns by position. Slicing the 2nd output
+    # column must keep each branch's 2nd projection (amt / total), drop the 1st.
+    stmt = sqlglot.parse_one(
+        "INSERT INTO dw.u SELECT a.id AS id, a.amt AS amt FROM src.a AS a "
+        "UNION ALL SELECT b.id AS id, b.total AS total FROM src.b AS b",
+        read="vertica")
+    out = hop_sql(stmt, "amt")
+
+    sqlglot.parse_one(out, read="vertica")  # valid SQL
+    low = out.lower()
+    assert "amt" in low and "total" in low, f"lost a branch projection: {out}"
+    assert "src.a" in low and "src.b" in low, f"lost a branch source: {out}"
+
+
+def _branch_selects(node):
+    if isinstance(node, exp.Union):
+        return _branch_selects(node.this) + _branch_selects(node.expression)
+    return [node if isinstance(node, exp.Select) else node.find(exp.Select)]
+
+
+def test_inline_multicol_union_keeps_matched_arms():
+    # A downstream table reads TWO columns from a UNION target. The composed CTE
+    # must keep both branches AND both projections in every branch (matched arms) —
+    # not mismatched arms (2 cols in branch 1, 1 in branch 2), which is invalid Vertica.
+    uq = sqlglot.parse_one(
+        "INSERT INTO dw.u SELECT a.id AS id, a.amt AS amt FROM src.a AS a "
+        "UNION ALL SELECT b.id AS id, b.total AS total FROM src.b AS b",
+        read="vertica")
+    hops = {
+        "dw.report.combined": Hop(
+            "dw.report", "SELECT u.id + u.amt AS combined FROM dw.u AS u",
+            ["dw.u.id", "dw.u.amt"]),
+        "dw.u.id":  Hop("dw.u", hop_sql(uq, "id"),  ["src.a.id", "src.b.id"]),
+        "dw.u.amt": Hop("dw.u", hop_sql(uq, "amt"), ["src.a.amt", "src.b.total"]),
+    }
+    out = inline_sql("dw.report.combined", lambda c: hops.get(c),
+                     lambda c: c.rsplit(".", 1)[0].startswith("src."))
+
+    tree = sqlglot.parse_one(out, read="vertica")  # parseable
+    union = tree.find(exp.Union)
+    assert union is not None, f"UNION structure lost: {out}"
+    counts = {len(b.selects) for b in _branch_selects(union)}
+    assert counts == {2}, f"UNION arms have unequal projection counts: {out}"
+    low = out.lower()
+    assert "src.a" in low and "src.b" in low, f"lost a branch source: {out}"
+    assert "amt" in low and "total" in low, f"lost a branch projection: {out}"
 
 
 def test_inline_cuts_cycle():

@@ -56,10 +56,20 @@ clause attaches to whichever Select owns it and never leaks into nested scopes.
 """
 from __future__ import annotations
 
+import sqlglot
 from sqlglot import exp
 from sqlglot.dialects.postgres import Postgres
 from sqlglot.helper import csv
 from sqlglot.tokens import TokenType
+
+# This dialect mirrors sqlglot 25.24.0 Generator internals (the query_modifiers
+# assembly below reproduces LIMIT_FETCH / AFTER_HAVING_MODIFIER_TRANSFORMS / csv
+# order byte-for-byte to splice the TIMESERIES/MATCH clauses). A version bump can
+# silently change that assembly, so fail loud instead of emitting subtly wrong SQL.
+assert sqlglot.__version__ == "25.24.0", (
+    f"vcl's Vertica dialect is pinned to sqlglot 25.24.0; found {sqlglot.__version__}. "
+    "Re-verify the query_modifiers mirror before changing the pin."
+)
 
 # Sentinel attached as the Window's ``this`` during parsing; never rendered (dropped in
 # the generator). It exists only because ``_parse_window`` expects a non-None expression
