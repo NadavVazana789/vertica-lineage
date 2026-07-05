@@ -1,9 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Protocol
-import sqlglot
-from sqlglot import exp
-import vcl.sql.dialect  # noqa: F401
 from vcl.model import table_id
 
 @dataclass
@@ -21,28 +18,28 @@ class FakeCatalog:
     def columns(self, schema: str, name: str):
         return self._data.get(table_id(schema, name))
 
-class DdlCatalog:
+class SnapshotCatalog:
+    """Offline catalog from a JSON snapshot. Same reader interface as
+    FakeCatalog/VerticaCatalog; used by tests and offline builds."""
     def __init__(self, data: dict):
-        self._data = data
+        self._data = data  # keyed by table_id(schema, name)
+
     @classmethod
-    def from_sql_texts(cls, texts: list[str]) -> "DdlCatalog":
+    def from_obj(cls, obj: dict) -> "SnapshotCatalog":
+        tables = obj["catalog_snapshot"].get("tables", {})
         data: dict = {}
-        for text in texts:
-            try:
-                e = sqlglot.parse_one(text, read="vertica")
-            except Exception:  # noqa: BLE001
-                continue
-            if not isinstance(e, exp.Create) or e.find(exp.Select):
-                continue
-            tbl = e.find(exp.Table)
-            schema_def = e.find(exp.Schema)
-            if not tbl or not schema_def:
-                continue
-            cols = []
-            for i, cdef in enumerate(schema_def.find_all(exp.ColumnDef), start=1):
-                cols.append(ColumnDef(name=cdef.name, data_type=cdef.args["kind"].sql(dialect="vertica"), ordinal=i))
-            data[table_id(tbl.db or "", tbl.name)] = cols
+        for key, cols in tables.items():
+            if "." not in key:
+                raise ValueError(
+                    f"snapshot table key must be 'schema.name', got {key!r}")
+            schema, name = key.split(".", 1)
+            data[table_id(schema, name)] = [
+                ColumnDef(name=c["name"], data_type=c["data_type"],
+                          ordinal=int(c["ordinal"]))
+                for c in cols
+            ]
         return cls(data)
+
     def columns(self, schema: str, name: str):
         return self._data.get(table_id(schema, name))
 

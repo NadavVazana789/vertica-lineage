@@ -13,7 +13,10 @@
 <body>
   <header>
     <h1>vcl viewer</h1>
-    <button id="health-btn" type="button">Build health</button>
+    <div class="header-actions">
+      <button id="theme-btn" type="button">Dark</button>
+      <button id="health-btn" type="button">Build health</button>
+    </div>
   </header>
   <div id="layout">
     <aside id="sidebar">
@@ -22,24 +25,31 @@
     </aside>
     <main id="content">
       <div id="toolbar">
+        <button id="back-btn" type="button" disabled>← Back</button>
         <span id="view-title">Select a table</span>
-        <button id="tab-table" type="button">Table view</button>
-        <button id="tab-columns" type="button">Column view</button>
-        <select id="dir-toggle">
-          <option value="both">both</option>
-          <option value="upstream">upstream</option>
-          <option value="downstream">downstream</option>
+        <label id="dir-label" for="dir-toggle">lineage:</label>
+        <select id="dir-toggle" title="Which lineage to show relative to the selected table">
+          <option value="both">upstream + downstream</option>
+          <option value="upstream">upstream only (sources)</option>
+          <option value="downstream">downstream only (consumers)</option>
         </select>
+        <button id="csv-btn" type="button" disabled>Download sources CSV</button>
+        <span id="toolbar-hint">tip: click a column → its SQL · click a table → expand its staging · right-click a table → open it</span>
       </div>
       <div id="cy"></div>
     </main>
     <aside id="detail">
-      <div id="sql-title"></div>
-      <pre id="sql-text"></pre>
-      <button id="copy-btn" type="button">Copy</button>
+      <div id="table-info">
+        <div id="table-name"></div>
+        <div id="col-list"></div>
+      </div>
+      <div id="sql-title" hidden></div>
+      <pre id="sql-text" hidden></pre>
+      <button id="copy-btn" type="button" hidden>Copy</button>
       <pre id="health-panel" hidden></pre>
     </aside>
   </div>
+  <div id="ctx-menu" hidden></div>
   <script type="module" src="/js/main.js"></script>
 </body>
 </html>

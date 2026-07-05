@@ -10,7 +10,9 @@ def built_artifact(tmp_path_factory):
     from vcl.cli import main
     fixture_repo = Path(__file__).parent / "fixtures" / "repo_min"
     out = tmp_path_factory.mktemp("artifact") / "lineage.duckdb"
-    rc = main(["build", "--repo", str(fixture_repo), "--out", str(out)])
+    snap = fixture_repo / "catalog.snapshot.json"
+    rc = main(["build", "--repo", str(fixture_repo), "--out", str(out),
+               "--catalog", str(snap)])
     assert rc == 0
     return str(out)
 

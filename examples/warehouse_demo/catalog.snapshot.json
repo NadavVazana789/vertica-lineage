@@ -1,0 +1,150 @@
+{
+  "catalog_snapshot": {
+    "version": 1,
+    "tables": {
+      "src_sales.customers_raw": [
+        {"name": "customer_id", "data_type": "INT", "ordinal": 1},
+        {"name": "full_name",   "data_type": "VARCHAR(200)", "ordinal": 2},
+        {"name": "email",       "data_type": "VARCHAR(200)", "ordinal": 3},
+        {"name": "country",     "data_type": "VARCHAR(2)",   "ordinal": 4},
+        {"name": "signup_date", "data_type": "DATE",         "ordinal": 5}
+      ],
+      "src_sales.orders_raw": [
+        {"name": "order_id",    "data_type": "INT",           "ordinal": 1},
+        {"name": "customer_id", "data_type": "INT",           "ordinal": 2},
+        {"name": "order_ts",    "data_type": "TIMESTAMP",     "ordinal": 3},
+        {"name": "amount",      "data_type": "NUMERIC(12,2)", "ordinal": 4},
+        {"name": "status",      "data_type": "VARCHAR(20)",   "ordinal": 5}
+      ],
+      "src_sales.line_items_raw": [
+        {"name": "line_id",    "data_type": "INT",           "ordinal": 1},
+        {"name": "order_id",   "data_type": "INT",           "ordinal": 2},
+        {"name": "product_id", "data_type": "INT",           "ordinal": 3},
+        {"name": "qty",        "data_type": "INT",           "ordinal": 4},
+        {"name": "unit_price", "data_type": "NUMERIC(12,2)", "ordinal": 5}
+      ],
+      "src_web.events_raw": [
+        {"name": "event_id",   "data_type": "INT",          "ordinal": 1},
+        {"name": "session_id", "data_type": "INT",          "ordinal": 2},
+        {"name": "customer_id","data_type": "INT",          "ordinal": 3},
+        {"name": "event_ts",   "data_type": "TIMESTAMP",    "ordinal": 4},
+        {"name": "event_type", "data_type": "VARCHAR(40)",  "ordinal": 5},
+        {"name": "url",        "data_type": "VARCHAR(500)", "ordinal": 6}
+      ],
+      "src_web.sessions_raw": [
+        {"name": "session_id",  "data_type": "INT",         "ordinal": 1},
+        {"name": "customer_id", "data_type": "INT",         "ordinal": 2},
+        {"name": "started_ts",  "data_type": "TIMESTAMP",   "ordinal": 3},
+        {"name": "ended_ts",    "data_type": "TIMESTAMP",   "ordinal": 4},
+        {"name": "device",      "data_type": "VARCHAR(40)", "ordinal": 5}
+      ],
+      "dw.customers": [
+        {"name": "customer_id", "data_type": "INT",          "ordinal": 1},
+        {"name": "full_name",   "data_type": "VARCHAR(200)", "ordinal": 2},
+        {"name": "email",       "data_type": "VARCHAR(200)", "ordinal": 3},
+        {"name": "country",     "data_type": "VARCHAR(2)",   "ordinal": 4},
+        {"name": "region",      "data_type": "VARCHAR(10)",  "ordinal": 5},
+        {"name": "signup_date", "data_type": "DATE",         "ordinal": 6}
+      ],
+      "dw.customers_stg": [
+        {"name": "customer_id", "data_type": "INT",          "ordinal": 1},
+        {"name": "full_name",   "data_type": "VARCHAR(200)", "ordinal": 2},
+        {"name": "email",       "data_type": "VARCHAR(200)", "ordinal": 3},
+        {"name": "country",     "data_type": "VARCHAR(2)",   "ordinal": 4},
+        {"name": "region",      "data_type": "VARCHAR(10)",  "ordinal": 5},
+        {"name": "signup_date", "data_type": "DATE",         "ordinal": 6}
+      ],
+      "dw.orders": [
+        {"name": "order_id",    "data_type": "INT",           "ordinal": 1},
+        {"name": "customer_id", "data_type": "INT",           "ordinal": 2},
+        {"name": "order_ts",    "data_type": "TIMESTAMP",     "ordinal": 3},
+        {"name": "amount",      "data_type": "NUMERIC(12,2)", "ordinal": 4},
+        {"name": "status",      "data_type": "VARCHAR(20)",   "ordinal": 5},
+        {"name": "is_large",    "data_type": "INT",           "ordinal": 6}
+      ],
+      "dw.orders_stg": [
+        {"name": "order_id",    "data_type": "INT",           "ordinal": 1},
+        {"name": "customer_id", "data_type": "INT",           "ordinal": 2},
+        {"name": "order_ts",    "data_type": "TIMESTAMP",     "ordinal": 3},
+        {"name": "amount",      "data_type": "NUMERIC(12,2)", "ordinal": 4},
+        {"name": "status",      "data_type": "VARCHAR(20)",   "ordinal": 5},
+        {"name": "is_large",    "data_type": "INT",           "ordinal": 6}
+      ],
+      "dw.order_items": [
+        {"name": "line_id",     "data_type": "INT",           "ordinal": 1},
+        {"name": "order_id",    "data_type": "INT",           "ordinal": 2},
+        {"name": "product_id",  "data_type": "INT",           "ordinal": 3},
+        {"name": "qty",         "data_type": "INT",           "ordinal": 4},
+        {"name": "unit_price",  "data_type": "NUMERIC(12,2)", "ordinal": 5},
+        {"name": "line_total",  "data_type": "NUMERIC(14,2)", "ordinal": 6}
+      ],
+      "dw.order_items_stg": [
+        {"name": "line_id",     "data_type": "INT",           "ordinal": 1},
+        {"name": "order_id",    "data_type": "INT",           "ordinal": 2},
+        {"name": "product_id",  "data_type": "INT",           "ordinal": 3},
+        {"name": "qty",         "data_type": "INT",           "ordinal": 4},
+        {"name": "unit_price",  "data_type": "NUMERIC(12,2)", "ordinal": 5},
+        {"name": "line_total",  "data_type": "NUMERIC(14,2)", "ordinal": 6}
+      ],
+      "dw.daily_sales": [
+        {"name": "order_date",   "data_type": "DATE",           "ordinal": 1},
+        {"name": "order_count",  "data_type": "INT",            "ordinal": 2},
+        {"name": "total_amount", "data_type": "NUMERIC(16,2)",  "ordinal": 3},
+        {"name": "avg_amount",   "data_type": "NUMERIC(16,2)",  "ordinal": 4}
+      ],
+      "dw.daily_sales_stg": [
+        {"name": "order_date",   "data_type": "DATE",           "ordinal": 1},
+        {"name": "order_count",  "data_type": "INT",            "ordinal": 2},
+        {"name": "total_amount", "data_type": "NUMERIC(16,2)",  "ordinal": 3},
+        {"name": "avg_amount",   "data_type": "NUMERIC(16,2)",  "ordinal": 4}
+      ],
+      "dw.customer_orders": [
+        {"name": "customer_id",    "data_type": "INT",           "ordinal": 1},
+        {"name": "full_name",      "data_type": "VARCHAR(200)",  "ordinal": 2},
+        {"name": "country",        "data_type": "VARCHAR(2)",    "ordinal": 3},
+        {"name": "order_count",    "data_type": "INT",           "ordinal": 4},
+        {"name": "lifetime_value", "data_type": "NUMERIC(16,2)", "ordinal": 5}
+      ],
+      "dw.customer_orders_stg": [
+        {"name": "customer_id",    "data_type": "INT",           "ordinal": 1},
+        {"name": "full_name",      "data_type": "VARCHAR(200)",  "ordinal": 2},
+        {"name": "country",        "data_type": "VARCHAR(2)",    "ordinal": 3},
+        {"name": "order_count",    "data_type": "INT",           "ordinal": 4},
+        {"name": "lifetime_value", "data_type": "NUMERIC(16,2)", "ordinal": 5}
+      ],
+      "dw.web_sessions": [
+        {"name": "session_id",  "data_type": "INT",         "ordinal": 1},
+        {"name": "customer_id", "data_type": "INT",         "ordinal": 2},
+        {"name": "device",      "data_type": "VARCHAR(40)", "ordinal": 3},
+        {"name": "event_count", "data_type": "INT",         "ordinal": 4},
+        {"name": "started_ts",  "data_type": "TIMESTAMP",   "ordinal": 5}
+      ],
+      "mart.customer_360": [
+        {"name": "customer_id",    "data_type": "INT",           "ordinal": 1},
+        {"name": "full_name",      "data_type": "VARCHAR(200)",  "ordinal": 2},
+        {"name": "country",        "data_type": "VARCHAR(2)",    "ordinal": 3},
+        {"name": "lifetime_value", "data_type": "NUMERIC(16,2)", "ordinal": 4},
+        {"name": "order_count",    "data_type": "INT",           "ordinal": 5},
+        {"name": "session_count",  "data_type": "INT",           "ordinal": 6}
+      ],
+      "mart.customer_360_stg": [
+        {"name": "customer_id",    "data_type": "INT",           "ordinal": 1},
+        {"name": "full_name",      "data_type": "VARCHAR(200)",  "ordinal": 2},
+        {"name": "country",        "data_type": "VARCHAR(2)",    "ordinal": 3},
+        {"name": "lifetime_value", "data_type": "NUMERIC(16,2)", "ordinal": 4},
+        {"name": "order_count",    "data_type": "INT",           "ordinal": 5},
+        {"name": "session_count",  "data_type": "INT",           "ordinal": 6}
+      ],
+      "mart.top_orders": [
+        {"name": "order_id",    "data_type": "INT",           "ordinal": 1},
+        {"name": "customer_id", "data_type": "INT",           "ordinal": 2},
+        {"name": "amount",      "data_type": "NUMERIC(12,2)", "ordinal": 3}
+      ],
+      "mart.top_orders_stg": [
+        {"name": "order_id",    "data_type": "INT",           "ordinal": 1},
+        {"name": "customer_id", "data_type": "INT",           "ordinal": 2},
+        {"name": "amount",      "data_type": "NUMERIC(12,2)", "ordinal": 3}
+      ]
+    }
+  }
+}

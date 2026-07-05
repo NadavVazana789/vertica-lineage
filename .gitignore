@@ -10,5 +10,10 @@ dist/
 *.duckdb
 examples/**/build_report.json
 
+# Generated stress repo (regenerate with examples/stress_demo/generate.py)
+examples/stress_demo/sql/
+examples/stress_demo/dags/
+examples/stress_demo/catalog.snapshot.json
+
 # SDD scratch
 .superpowers/

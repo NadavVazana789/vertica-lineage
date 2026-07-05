@@ -20,6 +20,7 @@ export const api = {
   health: () => getJSON("/health"),
   schemas: () => getJSON("/schemas"),
   tables: (schema, q) => getJSON("/tables" + qs({ schema, q })),
+  tableColumns: (id) => getJSON(`/tables/${encodeURIComponent(id)}/columns`),
   tableGraph: (id, dir) =>
     getJSON(`/tables/${encodeURIComponent(id)}/graph` + qs({ direction: dir })),
   tableColumnGraph: (id, dir) =>

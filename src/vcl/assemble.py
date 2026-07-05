@@ -66,8 +66,12 @@ def assemble(repo_root: str, resolver: SchemaResolver):
                 if table_id(src_tbl.db, src_tbl.name) == tgt_id:
                     graph.tables[tgt_id].self_ref = True
                     break
-        # Pre-compute hop_sql for all output columns to avoid duplicate computation
-        out_hop = {col: hop_sql(qualified, col) for col in lin.output_columns}
+        # Pre-compute hop_sql for all output columns to avoid duplicate computation.
+        # MERGE / UPDATE...FROM carry no Select for hop_sql to slice, so their
+        # lineage builder supplies the recreate SQL directly (output_hop_sql).
+        out_hop = {col: (lin.output_hop_sql[col] if col in lin.output_hop_sql
+                         else hop_sql(qualified, col))
+                   for col in lin.output_columns}
         for te in lin.table_edges:
             _ensure_table(graph, te.src_table_id)
             graph.table_edges.append(te)
@@ -119,4 +123,23 @@ def assemble(repo_root: str, resolver: SchemaResolver):
         if cid in hops:
             col.recreate_sql = inline_sql(cid, producer, is_leaf, cycles_out=cycles_seen)
     report.cycles = sorted(set(cycles_seen))
+
+    # Enrich columns with declared data types + ordinals from the catalog (DDL or
+    # Vertica). Columns with no catalog entry (e.g. ad-hoc derived names) keep
+    # data_type=None and ordinal=0.
+    by_table: dict[str, list[Column]] = {}
+    for col in graph.columns.values():
+        by_table.setdefault(col.table_id, []).append(col)
+    for tbl in graph.tables.values():
+        defs = resolver.resolve(tbl.schema, tbl.name)
+        if not defs:
+            continue
+        by_name = {d.name.lower(): d for d in defs}
+        for col in by_table.get(tbl.id, ()):
+            d = by_name.get(col.name.lower())
+            if d is not None:
+                col.data_type = d.data_type
+                if col.ordinal == 0:
+                    col.ordinal = d.ordinal
+
     return graph, report

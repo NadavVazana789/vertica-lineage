@@ -1,20 +1,72 @@
 /* src/vcl/viewer/static/css/styles.css */
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; color: #222; }
+body { margin: 0; font-family: system-ui, sans-serif; color: #222; background: #fff; }
 header { display: flex; align-items: center; justify-content: space-between;
          padding: 8px 16px; background: #1d2733; color: #fff; }
 header h1 { font-size: 16px; margin: 0; }
+.header-actions { display: flex; gap: 8px; }
 #layout { display: grid; grid-template-columns: 260px 1fr 360px; height: calc(100vh - 49px); }
 #sidebar { border-right: 1px solid #ddd; padding: 8px; overflow: auto; }
 #search { width: 100%; padding: 6px; margin-bottom: 8px; }
 .table-item { padding: 6px 8px; cursor: pointer; border-radius: 4px; font-size: 13px; }
 .table-item:hover { background: #eef3f8; }
+
+/* Browse: schema folders */
+.schema-folder { margin-bottom: 2px; }
+.schema-header { display: flex; align-items: center; gap: 6px; padding: 4px 6px;
+  cursor: pointer; font-weight: 600; font-size: 12px; color: #33414f; border-radius: 4px; }
+.schema-header:hover { background: #eef3f8; }
+.schema-caret { font-size: 10px; display: inline-block; }
+.schema-folder.collapsed .schema-caret { transform: rotate(-90deg); }
+.schema-folder.collapsed .schema-tables { display: none; }
+.schema-count { margin-left: auto; color: #8a98a6; font-weight: 400; }
+.schema-tables .table-item { margin-left: 14px; }
+.browse-error { padding: 10px 8px; font-size: 12px; color: #b00020; }
+body.dark .browse-error { color: #ff8a9b; }
+
 #content { display: flex; flex-direction: column; min-width: 0; }
 #toolbar { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid #eee; }
 #view-title { font-weight: 600; margin-right: auto; }
-#cy { flex: 1; min-height: 0; }
+#dir-label { font-size: 12px; color: #666; }
+#toolbar-hint { font-size: 11px; color: #888; font-style: italic; }
+#cy { flex: 1; min-height: 0; background: #fafbfc; }
+
+/* Right-click context menu */
+#ctx-menu { position: fixed; z-index: 1000; background: #fff; border: 1px solid #ccc;
+  border-radius: 4px; box-shadow: 0 2px 10px rgba(0,0,0,0.18); min-width: 160px; padding: 4px 0; }
+.ctx-item { padding: 6px 14px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.ctx-item:hover { background: #eef3f8; }
+body.dark #ctx-menu { background: #1b2737; border-color: #2a3a4d; color: #d6e2f0; }
+body.dark .ctx-item:hover { background: #24344a; }
 #detail { border-left: 1px solid #ddd; padding: 8px; overflow: auto; }
+
+/* Selected-table column list */
+#table-info { margin-bottom: 12px; }
+#table-name { font-weight: 600; font-size: 13px; padding-bottom: 4px;
+              margin-bottom: 6px; border-bottom: 1px solid #ddd; word-break: break-all; }
+.col-row { display: flex; justify-content: space-between; gap: 12px;
+           font-family: ui-monospace, monospace; font-size: 12px; padding: 2px 0; }
+.col-name { color: #222; }
+.col-type { color: #777; white-space: nowrap; }
+
 #sql-title { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
 #sql-text, #health-panel { white-space: pre-wrap; word-break: break-word;
          background: #0f1722; color: #d6e2f0; padding: 8px; border-radius: 4px;
          font-family: ui-monospace, monospace; font-size: 12px; min-height: 40px; }
+
+/* ---- Dark mode ------------------------------------------------------- */
+body.dark { background: #0f1722; color: #d6e2f0; }
+body.dark #sidebar { border-right-color: #2a3a4d; }
+body.dark #detail { border-left-color: #2a3a4d; }
+body.dark #toolbar { border-bottom-color: #2a3a4d; }
+body.dark #toolbar-hint { color: #6f8197; }
+body.dark #dir-label { color: #8aa0b6; }
+body.dark .table-item:hover { background: #1b2737; }
+body.dark .schema-header { color: #c4d2df; }
+body.dark .schema-header:hover { background: #1b2737; }
+body.dark .schema-count { color: #6f8197; }
+body.dark #search { background: #1b2737; color: #d6e2f0; border: 1px solid #2a3a4d; }
+body.dark #cy { background: #11202e; }
+body.dark #table-name { border-bottom-color: #2a3a4d; }
+body.dark .col-name { color: #d6e2f0; }
+body.dark .col-type { color: #8aa0b6; }
