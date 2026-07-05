@@ -1,9 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Protocol
-import sqlglot
-from sqlglot import exp
-import vcl.sql.dialect  # noqa: F401
 from vcl.model import table_id
 
 @dataclass
@@ -18,31 +15,6 @@ class CatalogReader(Protocol):
 class FakeCatalog:
     def __init__(self, data: dict):
         self._data = {table_id(s, n): cols for (s, n), cols in data.items()}
-    def columns(self, schema: str, name: str):
-        return self._data.get(table_id(schema, name))
-
-class DdlCatalog:
-    def __init__(self, data: dict):
-        self._data = data
-    @classmethod
-    def from_sql_texts(cls, texts: list[str]) -> "DdlCatalog":
-        data: dict = {}
-        for text in texts:
-            try:
-                e = sqlglot.parse_one(text, read="vertica")
-            except Exception:  # noqa: BLE001
-                continue
-            if not isinstance(e, exp.Create) or e.find(exp.Select):
-                continue
-            tbl = e.find(exp.Table)
-            schema_def = e.find(exp.Schema)
-            if not tbl or not schema_def:
-                continue
-            cols = []
-            for i, cdef in enumerate(schema_def.find_all(exp.ColumnDef), start=1):
-                cols.append(ColumnDef(name=cdef.name, data_type=cdef.args["kind"].sql(dialect="vertica"), ordinal=i))
-            data[table_id(tbl.db or "", tbl.name)] = cols
-        return cls(data)
     def columns(self, schema: str, name: str):
         return self._data.get(table_id(schema, name))
 
