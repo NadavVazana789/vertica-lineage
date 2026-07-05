@@ -1,0 +1,6 @@
+# Generated demo tree is byte-for-byte checked by test_committed_tree_matches_generator.
+# generate.py emits LF; force LF on checkout so core.autocrlf can't rewrite these to
+# CRLF and break the drift guard on Windows clones.
+dags/** text eol=lf
+sql/** text eol=lf
+catalog.snapshot.json text eol=lf

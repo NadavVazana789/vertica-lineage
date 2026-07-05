@@ -1,0 +1,561 @@
+{
+  "catalog_snapshot": {
+    "version": 1,
+    "tables": {
+      "sales.orders_daily": [
+        {
+          "name": "order_date",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "amount",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "sales.orders_raw": [
+        {
+          "name": "order_date",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "amount",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "web.page_views_daily": [
+        {
+          "name": "view_date",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "views",
+          "data_type": "BIGINT",
+          "ordinal": 2
+        }
+      ],
+      "web.page_hits": [
+        {
+          "name": "view_date",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "hit_id",
+          "data_type": "BIGINT",
+          "ordinal": 2
+        }
+      ],
+      "sales.customers": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "full_name",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        },
+        {
+          "name": "country",
+          "data_type": "VARCHAR",
+          "ordinal": 3
+        }
+      ],
+      "sales.customers_stg": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "full_name",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        },
+        {
+          "name": "country",
+          "data_type": "VARCHAR",
+          "ordinal": 3
+        }
+      ],
+      "sales.customers_raw": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "full_name",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        },
+        {
+          "name": "country",
+          "data_type": "VARCHAR",
+          "ordinal": 3
+        }
+      ],
+      "metrics.sensor_gap_filled": [
+        {
+          "name": "slice_ts",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "reading_val",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "iot.readings_raw": [
+        {
+          "name": "reading_ts",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "reading_val",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "metrics.sensor_joined": [
+        {
+          "name": "reading_ts",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "reading_val",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        },
+        {
+          "name": "threshold",
+          "data_type": "NUMERIC",
+          "ordinal": 3
+        }
+      ],
+      "iot.thresholds": [
+        {
+          "name": "threshold_ts",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "threshold",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "metrics.sensor_dwell": [
+        {
+          "name": "reading_ts",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "dwell_days",
+          "data_type": "INT",
+          "ordinal": 2
+        }
+      ],
+      "metrics.sensor_delta": [
+        {
+          "name": "reading_ts",
+          "data_type": "TIMESTAMP",
+          "ordinal": 1
+        },
+        {
+          "name": "delta_val",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "analytics.clickstream_funnel": [
+        {
+          "name": "user_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "match_id",
+          "data_type": "INT",
+          "ordinal": 2
+        }
+      ],
+      "web.clicks": [
+        {
+          "name": "user_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "event_ts",
+          "data_type": "TIMESTAMP",
+          "ordinal": 2
+        },
+        {
+          "name": "page",
+          "data_type": "VARCHAR",
+          "ordinal": 3
+        }
+      ],
+      "analytics.clickstream_funnel_q": [
+        {
+          "name": "user_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "event_name",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        }
+      ],
+      "analytics.top_pages": [
+        {
+          "name": "page",
+          "data_type": "VARCHAR",
+          "ordinal": 1
+        },
+        {
+          "name": "hits",
+          "data_type": "BIGINT",
+          "ordinal": 2
+        }
+      ],
+      "web.page_hits_daily": [
+        {
+          "name": "page",
+          "data_type": "VARCHAR",
+          "ordinal": 1
+        },
+        {
+          "name": "hits",
+          "data_type": "BIGINT",
+          "ordinal": 2
+        }
+      ],
+      "analytics.sessions": [
+        {
+          "name": "user_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "event_ts",
+          "data_type": "TIMESTAMP",
+          "ordinal": 2
+        },
+        {
+          "name": "seq",
+          "data_type": "INT",
+          "ordinal": 3
+        }
+      ],
+      "sales.orders": [
+        {
+          "name": "order_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 2
+        },
+        {
+          "name": "amount",
+          "data_type": "NUMERIC",
+          "ordinal": 3
+        },
+        {
+          "name": "country",
+          "data_type": "VARCHAR",
+          "ordinal": 4
+        }
+      ],
+      "sales.orders_delta": [
+        {
+          "name": "order_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "amount",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "sales.order_facts": [
+        {
+          "name": "order_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 2
+        },
+        {
+          "name": "amount",
+          "data_type": "NUMERIC",
+          "ordinal": 3
+        }
+      ],
+      "sales.order_rank": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "amount",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        },
+        {
+          "name": "rnk",
+          "data_type": "INT",
+          "ordinal": 3
+        }
+      ],
+      "sales.revenue": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "revenue",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "sales.revenue_stg": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "revenue",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "finance.ledger": [
+        {
+          "name": "account_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "balance",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "finance.postings": [
+        {
+          "name": "account_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "balance",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "finance.all_postings": [
+        {
+          "name": "account_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "amount",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "finance.postings_2023": [
+        {
+          "name": "account_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "amount",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "finance.postings_2024": [
+        {
+          "name": "account_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "amount",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "finance.trial_balance": [
+        {
+          "name": "account_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "balance",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "finance.accounts": [
+        {
+          "name": "account_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "name",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        }
+      ],
+      "finance.accounts_us": [
+        {
+          "name": "account_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "name",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        }
+      ],
+      "finance.accounts_eu": [
+        {
+          "name": "account_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "name",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        }
+      ],
+      "finance.revenue_usd": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "revenue_usd",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        }
+      ],
+      "finance.fx_rates": [
+        {
+          "name": "rate",
+          "data_type": "NUMERIC",
+          "ordinal": 1
+        }
+      ],
+      "finance.revenue_snapshot": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "revenue_usd",
+          "data_type": "NUMERIC",
+          "ordinal": 2
+        },
+        {
+          "name": "ntile",
+          "data_type": "INT",
+          "ordinal": 3
+        }
+      ],
+      "mart.customer_360": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "country",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        },
+        {
+          "name": "revenue_usd",
+          "data_type": "NUMERIC",
+          "ordinal": 3
+        }
+      ],
+      "mart.cohorts": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "cohort",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        }
+      ],
+      "mart.cohorts_new": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "cohort",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        }
+      ],
+      "mart.cohorts_returning": [
+        {
+          "name": "customer_id",
+          "data_type": "INT",
+          "ordinal": 1
+        },
+        {
+          "name": "cohort",
+          "data_type": "VARCHAR",
+          "ordinal": 2
+        }
+      ],
+      "dba.orders_proj": [
+        {
+          "name": "order_id",
+          "data_type": "INT",
+          "ordinal": 1
+        }
+      ]
+    }
+  }
+}
